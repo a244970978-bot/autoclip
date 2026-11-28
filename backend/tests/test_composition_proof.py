@@ -89,3 +89,14 @@ def test_forged_speaker_window_cannot_replace_a_missing_receipt(parent):
     args[-1]['scenes'][0]['framing_windows'] = [dict(kind='speaker',start=1.,end=2.,punch=1.7,focus_x=.5,focus_y=.5)]
     with pytest.raises(ValueError): save_proof(*args,m)
     assert not (args[0]/'composition-preview-T02.json').exists()
+
+
+def test_symlinked_job_ancestor_cannot_alias_the_proof(parent):
+    args, m = parent
+    folder, *other = args
+    save_proof(*args,m)
+    alias = folder.parent.parent/'alias'
+    alias.symlink_to(folder.parent.parent, target_is_directory=True)
+    indirect = alias/'metadata'/folder.name
+    assert load_proof(indirect,*other) is None
+    with pytest.raises(ValueError): save_proof(indirect,*other,m)
