@@ -1,6 +1,7 @@
 """Configure a locked edit locally. A relationship shot is NOT a speaker attribution."""
 import json
 import math
+from statistics import median
 import tempfile
 from pathlib import Path
 from subprocess import SubprocessError
@@ -8,7 +9,10 @@ from subprocess import SubprocessError
 from backend.core.project_cancellation import ProjectDeleted, JobStopped
 from backend.services.local_captions import CaptionError, atomic
 
-V = 'postcut_av_1'
+V = 'postcut_av_2'
+LEGACY = 'postcut_av_1'
+SPEAKER_TARGET = 1 / 3
+SPEAKER_CAP = 2.4
 TOOLS = Path(__file__).resolve().parents[2] / '.local/prepared'
 WIDE = dict(punch=1., focus_x=.5, focus_y=.5)
 
@@ -17,8 +21,8 @@ def clamp(x, a=0., b=1.):
     return max(a, min(b, x))
 
 
-def camera(side, cx, cy):
-    side = clamp(side, 1/1.65, 1)
+def camera(side, cx, cy, max_zoom=1.65):
+    side = clamp(side, 1/max_zoom, 1)
     if side > .948:
         return WIDE.copy()
     return dict(punch=round(1/side, 5), focus_x=round(clamp((cx-side/2)/(1-side)), 5),
@@ -40,16 +44,67 @@ def group_camera(faces, layout):
     return camera(max(r-l,b-t,.635), (l+r)/2,(b+t)/2)
 
 
-def speaker_camera(face, observation):
-    # A medium shot (face, shoulders, hands/nearby interlocutor), not an enlarged face box.
+def _upper_body(face, poses):
+    """Match a single, complete SAME-person head/shoulder/hip skeleton to the ASD face."""
     x,y,w,h = (face[k] for k in ('x','y','w','h'))
-    neighbours=[s for s in observation.get('shoulders',[]) if abs(s[0]-x)<.20 and abs(s[1]-y)<.30]
-    l,r=x-max(w*.9,.09),x+max(w*.9,.09)
-    top,bot=y-h*.85,y+max(.29,2.25*h)
-    for cx,cy,sw in neighbours:
-        l,r=min(l,cx-sw*.6),max(r,cx+sw*.6)
-        top,bot=min(top,cy-.1),max(bot,cy+.19)
-    return camera(max(r-l+.08,bot-top+.075,.608), (l+r)/2, (top+bot)/2)
+    matches=[]
+    for points in poses:
+        if (len(points)!=5 or any(len(pt)!=2 or not all(math.isfinite(v) and 0<v<1 for v in pt)
+                                  for pt in points)):
+            continue
+        (nx,ny),ls,rs,lh,rh = points
+        if abs(nx-x)>.50*w or abs(ny-y)>.57*h:
+            continue
+        sx,sy=(ls[0]+rs[0])/2,(ls[1]+rs[1])/2
+        hip_y=(lh[1]+rh[1])/2
+        sw=abs(ls[0]-rs[0])
+        if not (w*.75<=sw<=w*4.8 and .10*h<=sy-ny<=2*h and .42*h<=hip_y-sy<=4.6*h
+                and abs(sx-nx)<=sw*.75 and abs(lh[1]-rh[1])<=1.5*h):
+            continue
+        # A shoulder-to-shoulder skeleton is inside clothing: permit sleeve/torso
+        # width. This is a framing envelope, not a foreground pixel mask.
+        left=min(x-w*.57, min(ls[0],rs[0],lh[0],rh[0])-.10*sw)
+        right=max(x+w*.57,max(ls[0],rs[0],lh[0],rh[0])+.10*sw)
+        top=min(y-.60*h,ny-.58*h)
+        bottom=max(lh[1],rh[1])+.08*h
+        if not (0<=left<right<=1 and 0<=top<bottom<=1):
+            continue  # The source already clips this envelope; don't invent the missing body.
+        matches.append((left,top,right,bottom))
+    # A camera target must not depend on the enumeration order of overlapping poses.
+    return matches[0] if len(matches)==1 else False if matches else None
+
+
+def speaker_camera(face, observations, source_size, previous=None):
+    """Target ≈ one third by upper-body bounding area; keep the full measured upper body."""
+    if not observations or not source_size or min(source_size)<=0:
+        return None
+    boxes=[_upper_body(face,g.get('upper_bodies',[])) for g in observations]
+    if any(box is False for box in boxes):
+        return None
+    present=[box for box in boxes if box is not None]
+    if len(present)<max(3,math.ceil(.75*len(boxes))):
+        return None
+    areas=[(r-l)*(b-t) for l,t,r,b in present]
+    if min(areas)<=0 or max(areas)>1.75*min(areas):
+        return None
+    l,t=min(k[0] for k in present),min(k[1] for k in present)
+    r,b=max(k[2] for k in present),max(k[3] for k in present)
+    # A zoom z increases normalized bounding area by z². In a close source
+    # shot it is correct not to magnify. Leave room for head/shoulders across the interval.
+    side=max(math.sqrt(median(areas)/SPEAKER_TARGET),(r-l)/.90,(b-t)/.90)
+    # Keep at least a 560x315 source crop (orientation independent) when possible;
+    # a lower resolution original is not an invitation to enlarge its pixels.
+    long_edge,short_edge=max(source_size),min(source_size)
+    cap=clamp(min(long_edge/560,short_edge/315),1,SPEAKER_CAP)
+    result=camera(side,(l+r)/2,(t+b)/2,cap)
+    if previous and abs(previous['punch']/result['punch']-1)<.065:
+        # A held shot is easier to watch than numerical jumps in a noisy hip/shoulder fit.
+        old_side=1/previous['punch']; x0=(1-old_side)*previous['focus_x']; y0=(1-old_side)*previous['focus_y']
+        if (x0+.025*old_side <= l and r <= x0+.975*old_side and
+                y0+.025*old_side <= t and b <= y0+.975*old_side and
+                abs(x0+old_side/2-(l+r)/2)<.045*old_side and abs(y0+old_side/2-(t+b)/2)<.045*old_side):
+            return {k:previous[k] for k in WIDE}
+    return result
 
 
 def binding(data,jid,chapter):
@@ -90,7 +145,7 @@ def compose_windows(base,groups,speakers,span):
     return result if len(result)<=24 else []
 
 
-def analyze_shot(video,scene,run):
+def analyze_shot(video,scene,run,source_size=None):
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
     import numpy as np
     a,b=scene['start'],scene['end']; span=b-a
@@ -136,9 +191,10 @@ def analyze_shot(video,scene,run):
                 start,end=region['start'],min(region['end'],span)
                 if not 0<=start<end<=span or end-start<.75:
                     continue
-                lo,hi=int(start*5),min(len(geometry),math.ceil(end*5)+1)
-                view=speaker_camera(region,{'shoulders':[s for g in geometry[lo:hi] for s in g['shoulders']]})
-                if view['punch']>1:
+                lo,hi=max(0,math.ceil(start*5-1e-7)),min(len(geometry),math.ceil(end*5-1e-7))
+                previous=speakers[-1] if speakers and abs(speakers[-1]['end']-start)<.00001 else None
+                view=speaker_camera(region,geometry[lo:hi],source_size,previous)
+                if view is not None:
                     speakers.append(dict(kind='speaker',start=round(start,5),end=round(end,5),**view))
             settings['framing_windows']=compose_windows(settings,groups,speakers,span)
     except (ProjectDeleted, JobStopped, CaptionError):
@@ -152,7 +208,9 @@ def analyze_shot(video,scene,run):
 def write_framing(jobdir,data,jid,chapter,video,run):
     if chapter.get('second_pass',{}).get('passed') is not True:
         return
-    configs=[analyze_shot(video,s,run) for s in chapter['scenes']]
+    info=data.get('info',{})
+    size=(info.get('width') or 0,info.get('height') or 0)
+    configs=[analyze_shot(video,s,run,size) for s in chapter['scenes']]
     atomic(jobdir/'postcut-framing.json',dict(**binding(data,jid,chapter),settings=configs))
 
 
@@ -163,14 +221,18 @@ def apply_framing(jobdir,data,jid,chapter,draft):
         if path.is_symlink() or not path.is_file() or path.stat().st_size>100_000:
             return draft
         receipt=json.loads(path.read_text())
-        if any(receipt.get(k)!=v for k,v in binding(data,jid,chapter).items()):
+        bound=binding(data,jid,chapter)
+        if receipt.get('version')==LEGACY:
+            bound['version']=LEGACY  # Preserve existing, narrower cuts; never relabel them as one-third.
+        if any(receipt.get(k)!=v for k,v in bound.items()):
             return draft
         out=[]
         for wanted,config in zip(draft['scenes'],receipt['settings'],strict=True):
             if any(config[k]!=wanted[k] for k in ('id','start','end')):
                 return draft
             values={k:config[k] for k in ('punch','focus_x','focus_y','framing_windows')}
-            if any(v['punch']>1.65 for v in [values,*values['framing_windows']]):
+            if (values['punch']>1.65 or any(v['punch']>(SPEAKER_CAP if v.get('kind')=='speaker' and
+                    bound['version']==V else 1.65) for v in values['framing_windows'])):
                 return draft
             out.append(Scene.model_validate(dict(wanted,**values)).model_dump())
         return dict(draft,scenes=out)

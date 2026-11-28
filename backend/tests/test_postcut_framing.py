@@ -2,6 +2,40 @@
 import pytest
 
 
+def pose_fixture(size, x=.65, y=.36):
+    # Uniformly scale the same upper body in a normalized source picture.
+    pt=lambda u,v: [x+u*size,y+v*size]
+    face=dict(x=x,y=y,w=.10*size,h=.18*size)
+    pose=[pt(0,0),pt(-.105,.125),pt(.105,.125),pt(-.10,.365),pt(.10,.365)]
+    return face,[dict(upper_bodies=[pose]) for _ in range(5)]
+
+
+def test_two_subject_sizes_get_different_zooms_for_same_upper_body_share():
+    from backend.services.postcut_framing import speaker_camera
+    zooms=[]
+    for size in (.8,1.16):
+        face, observations=pose_fixture(size)
+        shot=speaker_camera(face,observations,(1920,1080))
+        z=shot['punch']; zooms.append(z)
+        # Expected visible shoulder/hip envelope, not just face area.
+        assert .28 < .25*.46*size**2*z*z < .38
+        l=shot['focus_x']*(1-1/z); t=shot['focus_y']*(1-1/z)
+        assert l < face['x']-.105*size < face['x']+.105*size < l+1/z
+        assert t < face['y']-.09*size < face['y']+.365*size < t+1/z
+    assert zooms[0] > zooms[1]+.4
+
+
+def test_speaker_share_never_free_guesses_or_upscales_a_low_resolution_face():
+    from backend.services.postcut_framing import speaker_camera
+    face, observations=pose_fixture(.8)
+    assert speaker_camera(face,[dict(shoulders=[[.65,.5,.21]])]*5,(1920,1080)) is None
+    both=[dict(upper_bodies=v['upper_bodies']*2) for v in observations]
+    assert speaker_camera(face,both,(1920,1080)) is None
+    assert speaker_camera(face,[*observations[:2],{},{},{}],(1920,1080)) is None
+    assert speaker_camera(face,observations,(480,270))['punch']==1
+    assert speaker_camera(face,observations,(960,540))['punch'] < speaker_camera(face,observations,(1920,1080))['punch']
+
+
 def test_context_composition_and_ambiguous_group():
     from backend.services.postcut_framing import group_camera, speaker_camera
     observation = dict(ok=True, faces=[], shoulders=[[.27,.53,.10],[.77,.55,.12]])
@@ -11,8 +45,8 @@ def test_context_composition_and_ambiguous_group():
         l=k['focus_x']*(1-1/k['punch']);return l <= x <= l+1/k['punch']
     assert 1.1 < group['punch'] < 1.61 and all(visible(group,x) for x in (.22,.83))
     assert not group_camera([[]]*25, [])
-    speaker=speaker_camera(dict(x=.78,y=.47,w=.05,h=.09), observation)
-    assert 1.5 < speaker['punch'] <= 1.65 and visible(speaker,.78) and not visible(speaker,.27)
+    # Two plausible shoulder clusters alone are not a target-speaker upper body.
+    assert speaker_camera(dict(x=.78,y=.47,w=.05,h=.09),[observation]*5,(960,540)) is None
 
 
 def test_framing_config_cannot_reference_another_order_or_leak_a_previous_shot(tmp_path):
@@ -61,3 +95,38 @@ def test_renderer_applies_group_and_speaker_crops_on_the_final_shot_clock():
     fields=np.frombuffer(pixels,dtype=np.uint8).reshape(90,90,160)
     counts=[int((f[44]>150).sum()) for f in fields]
     assert counts[0]>=18 and 0 < counts[29] < counts[0] and counts[60]==0 and counts[-1]==counts[0]
+
+
+def test_existing_group_or_legacy_receipts_never_acquire_larger_speaker_zoom(tmp_path):
+    from backend.services.postcut_framing import binding, apply_framing, LEGACY
+    import json
+    base=dict(scenes=[dict(id='locked', start=4.,end=6.,punch=1)])
+    data=dict(source_sha256='src',subtitle_sha256='sub')
+    ch=dict(id='T02',second_pass=dict(edit_hash='order'))
+    shot=dict(id='locked',start=4.,end=6.,punch=1.32,focus_x=.5,focus_y=.5,framing_windows=[])
+    receipt=dict(**binding(data,'j',ch),settings=[shot])
+    path=tmp_path/'postcut-framing.json'
+    # Legacy group shot still applies, but raising the speaker cap never widens the old trust boundary.
+    path.write_text(json.dumps(dict(receipt,version=LEGACY)))
+    assert apply_framing(tmp_path,data,'j',ch,base)['scenes'][0]['punch']==1.32
+    shot['framing_windows']=[dict(kind='speaker',punch=2.2,start=0.,end=2.,focus_x=.5,focus_y=.5)]
+    path.write_text(json.dumps(dict(receipt,version=LEGACY)))
+    assert apply_framing(tmp_path,data,'j',ch,base)==base
+    path.write_text(json.dumps(receipt))
+    assert apply_framing(tmp_path,data,'j',ch,base)['scenes'][0]['framing_windows'][0]['punch']==2.2
+    shot['framing_windows'][0]['kind']='group'
+    path.write_text(json.dumps(receipt))
+    assert apply_framing(tmp_path,data,'j',ch,base)==base
+
+
+def test_nearby_windows_can_hold_still_but_not_if_the_body_leaves_safe_area():
+    from backend.services.postcut_framing import speaker_camera
+    face,geo=pose_fixture(1)
+    first=speaker_camera(face,geo,(1920,1080))
+    face,geo=pose_fixture(1.01)
+    assert speaker_camera(face,geo,(1920,1080),previous=first)==first
+    face,geo=pose_fixture(1,x=.25)
+    changed=speaker_camera(face,geo,(1920,1080),previous=first)
+    assert changed['focus_x']<first['focus_x']
+    face,geo=pose_fixture(1,x=.05)
+    assert speaker_camera(face,geo,(1920,1080)) is None

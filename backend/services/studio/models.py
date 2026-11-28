@@ -44,9 +44,16 @@ class FramingWindow(BaseModel):
     kind: Literal["group", "speaker"] = "group"
     start: float = Field(ge=0)
     end: float = Field(gt=0)
-    punch: float = Field(ge=1, le=1.65)
+    punch: float = Field(ge=1, le=2.4)
     focus_x: float = Field(ge=0, le=1)
     focus_y: float = Field(ge=0, le=1)
+
+    @model_validator(mode='after')
+    def bound_group_zoom(self):
+        if self.kind == 'group' and self.punch > 1.65:
+            raise ValueError('Group context must not use the tighter speaker crop')
+        return self
+
 
 
 class Scene(BaseModel):
