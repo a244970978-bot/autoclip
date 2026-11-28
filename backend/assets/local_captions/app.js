@@ -2,6 +2,7 @@
 // No dependencies, remote assets, analytics or provider calls. All URLs are same-origin.
 const $ = id => document.getElementById(id);
 let requestedPick = null;
+let videoFrameTicket = 0, videoFrameHandle = null, presentedTime = null;
 let frameDirty = false, lexChanged = false, auditionEnd = null;
 let messages = {}, language = localStorage.getItem('autoclip-caption-language') || 'zh';
 let current = null, localDraft = null, dirty = false, sourceMode = false, rendered = false;
@@ -126,19 +127,47 @@ function updatePreviewControls() {
   $('exportCandidate').disabled = !!previewRequest || current?.jobs.some(isActive) || startingOneClick;
   $('play').textContent = activePreview ? t(isPreview && !v.paused ? 'one_click_pause' : 'one_click_play') : t('预览');
 }
+function resetFrameClock() {
+  videoFrameTicket++;
+  const v = $('video');
+  if (videoFrameHandle !== null) v.cancelVideoFrameCallback?.(videoFrameHandle);
+  videoFrameHandle = null;
+  presentedTime = null;
+  $('caption').textContent = '';
+}
+function seekSourceFrame(to) {
+  const v = $('video');
+  resetFrameClock();
+  v.currentTime = to;
+  if (!showingPreview() || typeof v.requestVideoFrameCallback !== 'function') return;
+  const ticket = videoFrameTicket, edit = activePreview, index = sceneIndex, s = edit.draft.scenes[index];
+  const next = (_now, frame) => {
+    if (ticket !== videoFrameTicket || !showingPreview() || edit !== activePreview || index !== sceneIndex) return;
+    // On a seek the element's currentTime changes BEFORE the corresponding image.
+    // Ignore a callback for the old frame; allow a sought source frame to straddle the cut.
+    if (frame.mediaTime >= s.start - .10 && frame.mediaTime < s.end &&
+        (presentedTime !== null || (frame.mediaTime >= to-.10 && frame.mediaTime <= v.currentTime+.10))) {
+      presentedTime = Math.max(s.start, frame.mediaTime);
+    } else { presentedTime = null; }
+    updateCaption();
+    videoFrameHandle = v.requestVideoFrameCallback(next);
+  };
+  videoFrameHandle = v.requestVideoFrameCallback(next);
+}
 function showPlan(draft) {
   auditionEnd=null;
   const v = $('video');
   v.pause(); rendered = false; sourceMode = false; sceneIndex = 0; previewEnded = false;
   const path = `/api/projects/${current.id}/source`;
   if (v.getAttribute('src') !== path) v.src = path;
-  v.currentTime = draft.scenes[0].start;
+  seekSourceFrame(draft.scenes[0].start);
   updateTrack();
 }
 function clearPreview() {
   previewRequest = null;
   if (!activePreview) { updatePreviewControls(); return; }
   const wasPlaying = showingPreview();
+  resetFrameClock();
   activePreview = null;
   if (detailRoute) {
     const video = $('video');
@@ -163,7 +192,10 @@ function updateFraming(v, scene, apply, editable) {
   controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary;
   if (!v.videoWidth || !v.videoHeight || !stage.clientWidth) return;
   const fit = Math.min(stage.clientWidth/v.videoWidth, stage.clientHeight/v.videoHeight);
-  let z = apply ? scene?.punch || 1 : 1;
+  const at = v.currentTime - (scene?.start || 0);
+  const shot = apply && scene?.framing_windows?.find(w => w.start <= at && at < w.end);
+  let z = apply ? (shot?.punch ?? scene?.punch ?? 1) : 1;
+  const x = shot?.focus_x ?? scene?.focus_x ?? .5, y = shot?.focus_y ?? scene?.focus_y ?? .5;
   if(apply && scene?.portrait_hold && v.currentTime-scene.start >= scene.portrait_hold) z=1;
   const tempo=apply ? scene?.tempo || 1 : 1;
   if(v.playbackRate!==tempo){v.preservesPitch=true;v.playbackRate=tempo;}
@@ -171,11 +203,16 @@ function updateFraming(v, scene, apply, editable) {
     const [a,b]=scene.emphasis, at=v.currentTime;
     z=1+(z-1)*Math.max(0,Math.min(1,(at-a)/.32,(b+.32-at)/.32));
   }
-  const key = [z.toFixed(4),scene?.id, stage.clientWidth, stage.clientHeight, v.videoWidth, v.videoHeight, apply, scene?.punch, scene?.focus_x, scene?.focus_y].join(':');
+  const badge=$('autoCamera');
+  if (badge) {
+    badge.hidden = !apply || !detailChoice?.primary;
+    const label = t(shot?.kind === 'speaker' ? 'cam_speaker_context' : z>1 ? 'cam_group_context' : 'cam_keep_wide')+' · '+z.toFixed(2)+'×';
+    if (!badge.hidden && badge.textContent !== label) badge.textContent=label;
+  }
+  const key = [z.toFixed(4),x,y,scene?.id, stage.clientWidth, stage.clientHeight, v.videoWidth, v.videoHeight, apply, scene?.punch, scene?.focus_x, scene?.focus_y].join(':');
   if (picture.dataset.key === key) return;
   picture.dataset.key = key;
   picture.style.width = v.videoWidth*fit+'px'; picture.style.height = v.videoHeight*fit+'px';
-  const x=scene?.focus_x ?? .5, y=scene?.focus_y ?? .5;
   v.style.transformOrigin = x*100+'% '+y*100+'%'; v.style.transform = 'scale('+z+')';
   $('punch').value = scene?.punch || 1; $('punchValue').textContent = z.toFixed(2);
   $('focusX').value=x; $('focusY').value=y;
@@ -185,12 +222,21 @@ function updateCaption() {
   const v = $('video'), isPreview = showingPreview(), draft = viewedDraft(), scene = draft.scenes[sceneIndex];
   updateFraming(v, scene, !sourceMode && !rendered, isPreview);
   const track = isPreview ? activePreview.track : current.track;
-  const cues = sourceMode ? current.cues : (track?.source || []).filter(c => c.scene === sceneIndex);
-  const cue = cues.find(c => c.start <= v.currentTime && v.currentTime < c.end);
+  // Use exactly the final, paginated output track. Source cues are for the raw
+  // video viewer, not a subtitle fallback for an edited/retimed preview.
+  const frameTime = v.seeking || v.readyState < 2 ? null
+    : isPreview && typeof v.requestVideoFrameCallback === 'function' ? presentedTime : v.currentTime;
+  const bounds = isPreview ? activePreview.timing : null;
+  const outputTime = isPreview && frameTime !== null
+    ? Math.min(bounds[sceneIndex+1], bounds[sceneIndex]+Math.max(0,frameTime-scene.start)/(scene.tempo||1)) : null;
+  const cue = frameTime === null ? null : isPreview
+    ? activePreview.track.output.find(c => c.scene === sceneIndex && c.start <= outputTime && outputTime < c.end)
+    : (sourceMode ? current.cues : track?.source || []).find(c =>
+        (sourceMode || c.scene === sceneIndex) && c.start <= frameTime && frameTime < c.end);
   $('caption').textContent = !rendered && draft.subtitles && cue && (!isPreview || !previewEnded) ? cue.text : '';
   if (isPreview) {
-    const timing = activePreview.timing, seek = $('previewSeek');
-    const elapsed = previewEnded ? timing.at(-1) : timing[sceneIndex] + Math.min(scene.end - scene.start, Math.max(0, v.currentTime - scene.start))/(scene.tempo||1);
+    const timing = bounds, seek = $('previewSeek');
+    const elapsed = previewEnded ? timing.at(-1) : outputTime ?? timing[sceneIndex];
     if (Number(seek.max) !== timing.at(-1)) seek.max = timing.at(-1);
     if (document.activeElement !== seek || !v.seeking) seek.value = elapsed;
     $('clock').textContent = `${clockLabel(elapsed)} / ${clockLabel(timing.at(-1))}`;
@@ -208,16 +254,17 @@ function tick() {
   if(sourceMode && auditionEnd!==null && !v.seeking && !v.paused && v.currentTime>=auditionEnd){v.pause();auditionEnd=null;}
   if (current && !sourceMode && !rendered && !v.paused && !v.seeking) {
     const scenes = viewedDraft().scenes, scene = scenes[sceneIndex];
-    if (scene && v.currentTime < scene.start - .1) v.currentTime = scene.start;
+    if (scene && v.currentTime < scene.start - .1) seekSourceFrame(scene.start);
     if (scene && v.currentTime >= scene.end) {
-      if (sceneIndex + 1 < scenes.length) { sceneIndex++; v.currentTime = scenes[sceneIndex].start; }
-      else { v.pause(); v.currentTime = scene.end; previewEnded = showingPreview(); }
+      if (sceneIndex + 1 < scenes.length) { sceneIndex++; seekSourceFrame(scenes[sceneIndex].start); }
+      else { v.pause(); previewEnded = showingPreview(); seekSourceFrame(scene.end); }
     }
   }
   updateCaption(); requestAnimationFrame(tick);
 }
-function persistDraft(pid, revision, draft) {
-  const payload = { revision, local_simplified:draft.local_simplified ?? true, scenes: draft.scenes.map(s => ({ id: s.id, start: s.start, end: s.end, label: s.label || '片段', tempo:s.tempo || 1, portrait_hold:s.portrait_hold || null, emphasis:s.emphasis || null, punch:s.punch ?? 1, focus_x:s.focus_x ?? .5, focus_y:s.focus_y ?? .5 })), aspect: draft.aspect, subtitle_style: draft.subtitle_style, subtitles: draft.subtitles };
+function persistDraft(pid, revision, draft, timingReview = null) {
+  const payload = { revision, local_simplified:draft.local_simplified ?? true, scenes: draft.scenes.map(s => ({ id: s.id, start: s.start, end: s.end, label: s.label || '片段', tempo:s.tempo || 1, portrait_hold:s.portrait_hold || null, emphasis:s.emphasis || null, framing_windows:s.framing_windows || null, punch:s.punch ?? 1, focus_x:s.focus_x ?? .5, focus_y:s.focus_y ?? .5 })), aspect: draft.aspect, subtitle_style: draft.subtitle_style, subtitles: draft.subtitles };
+  if (typeof timingReview === 'string' && timingReview) payload.timing_review = timingReview;
   return api(`/api/projects/${pid}/plan`, payload);
 }
 async function savePlan() {
@@ -253,7 +300,7 @@ function reportChoices(report) {
 // Never infer a first choice from list order, an old report, or an optional camera variant.
 function primaryPick(report) {
   const pick = report?.primary_pick;
-  if (!pick || pick.basis !== 'whole_transcript_hook_v1' || pick.camera !== 'source_frame'
+  if (!pick || pick.basis !== 'whole_transcript_hook_v1' || !['source_frame','postcut_context'].includes(pick.camera)
       || report.reading?.coverage?.complete !== true || !report.previewable?.includes(pick.chapter_id)) return null;
   const choice = report.chapters.find(c => c.id === pick.chapter_id);
   return choice?.mode === 'hook_first' && choice.second_pass?.passed === true ? pick : null;
@@ -457,8 +504,10 @@ async function loadDetail(jobId, chapterId) {
     if (!keep()) return;
     if (current.revision !== revision || current.subtitle_sha256 !== subtitleHash || preview.revision !== revision
         || preview.job_id !== jobId || preview.chapter_id !== chapterId) throw new Error('revision_conflict');
-    const timing = [0];
-    for (const scene of preview.draft.scenes) timing.push(timing.at(-1) + Math.max(1,Math.round((scene.end-scene.start)/(scene.tempo||1)*30))/30);
+    const timing = preview.track.scene_offsets;
+    if (!Array.isArray(timing) || timing.length !== preview.draft.scenes.length + 1 || timing[0] !== 0 ||
+        !timing.every((t, i) => Number.isFinite(t) && (!i || t > timing[i-1])) ||
+        !Array.isArray(preview.track.output)) throw new Error('revision_conflict');
     activePreview = {...preview, timing};
     const pick = primaryPick(analysis), choice = choices[rank];
     const primary = !preview.director && pick?.chapter_id === chapterId;
@@ -550,7 +599,8 @@ function seekPreview(e) {
   sceneIndex = Math.min(draft.scenes.length - 1, timing.findLastIndex(offset => offset <= at));
   previewEnded = at >= timing.at(-1);
   if (previewEnded) v.pause();
-  v.currentTime = draft.scenes[sceneIndex].start + (at-timing[sceneIndex])*(draft.scenes[sceneIndex].tempo||1);
+  const scene = draft.scenes[sceneIndex];
+  seekSourceFrame(Math.min(scene.end, scene.start + (at-timing[sceneIndex])*(scene.tempo||1)));
   updateCaption();
 }
 function drawChapters() {
@@ -721,7 +771,7 @@ function showOriginal(start = 0) {
   const v = $('video'), path = `/api/projects/${current.id}/source`;
   v.pause();
   if (v.getAttribute('src') !== path) v.src = path;
-  v.currentTime = start; updateTrack();
+  seekSourceFrame(start); updateTrack();
 }
 function describeExport(draft, track, revision, hash) {
   return draft.scenes.map((s, i) => `${i + 1}. ${time(s.start)} → ${time(s.end)} s\n`
@@ -749,7 +799,8 @@ async function approveExport() {
       if (target.revision !== current.revision || target.preview !== activePreview) throw new Error('revision_conflict');
       if (editorDirty || (dirty && !window.confirm(t('one_click_replace')))) return;
       // Selection and the review dialog are read-only. Save this exact draft only now.
-      const saved = await persistDraft(target.pid, target.revision, target.preview.draft);
+      const saved = await persistDraft(target.pid, target.revision, target.preview.draft,
+        frameDirty ? null : target.preview.timing_review);
       target.hash = saved.plan_hash;
       frameDirty = false; current = { ...saved, track: target.preview.track };
       target.preview.revision = saved.revision;
@@ -808,7 +859,7 @@ async function start() {
     $(element).onpointerdown = () => $('video').pause();
     $(element).oninput = () => { if (!showingPreview()) return;
       $('video').pause(); activePreview.draft.scenes[sceneIndex][field] = Number($(element).value);
-      frameDirty=true; updateCaption();
+      frameDirty=true; activePreview.timing_review=null; updateCaption();
     };
   }
   let lexVersion=0;
@@ -896,14 +947,19 @@ async function start() {
   $('video').addEventListener('play', updatePreviewControls);
   $('video').addEventListener('pause', updatePreviewControls);
   $('video').addEventListener('ended', () => {
-    if (showingPreview()) { previewEnded = true; updateCaption(); updatePreviewControls(); }
+    if (!showingPreview() || previewEnded) return;
+    // A non-final cut can itself end at source EOF (e.g. the moved opening).
+    if (sceneIndex + 1 < activePreview.draft.scenes.length && !document.hidden) {
+      sceneIndex++; seekSourceFrame(activePreview.draft.scenes[sceneIndex].start);
+      $('video').play().catch(() => $('play').focus({preventScroll:true}));
+    } else { previewEnded = true; updateCaption(); updatePreviewControls(); }
   });
   document.addEventListener('visibilitychange', () => pauseHiddenPreview());
   window.addEventListener('pagehide', () => pauseHiddenPreview(true));
   $('video').addEventListener('play', () => pauseHiddenPreview());
   $('video').addEventListener('loadedmetadata', () => {
     const scene = current && viewedDraft().scenes[sceneIndex];
-    if (scene && !sourceMode && !rendered) $('video').currentTime = scene.start;
+    if (scene && !sourceMode && !rendered) seekSourceFrame(scene.start);
   });
   const projects = await listProjects();
   const chosen = detailRoute?.[1] || manualRoute?.[1] || params.get('project');

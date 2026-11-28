@@ -28,6 +28,7 @@ class Plan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=1)
     scenes: list[dict] = Field(min_length=1, max_length=30)
+    timing_review: str | None = Field(default=None, max_length=110)
     local_simplified: bool = sys.platform == 'darwin'
     aspect: str = 'original'
     subtitle_style: str = 'clean'
@@ -138,7 +139,7 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     def project(pid: str):
         data = workspace.load(pid)
         if data['cues']:
-            data['track'] = caption_track(data['cues'], data['draft'], data['info'])
+            data['track'] = caption_track(data['cues'], data['draft'], data['info'], data.get('caption_timing',{}).get('fixes',[]))
         active = next((j for j in reversed(data['jobs']) if j['status'] in ('queued','running')), None)
         if active:
             progress = workspace.path(pid) / 'metadata' / ('job-' + active['id']) / 'progress.json'

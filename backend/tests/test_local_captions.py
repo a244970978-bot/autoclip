@@ -605,3 +605,47 @@ def test_primary_pick_requires_final_review_moved_hook_and_full_file(workspace, 
     report['scope'][1] -= .01
     path.write_text(json.dumps(report))
     assert workspace.analysis(pid,jid)['primary_pick'] is None
+
+
+def test_approved_retimed_preview_srt_and_burn_share_same_final_pages(workspace, project, v2_selection):
+    import numpy as np
+    import pysrt
+    from backend.services.editorial_polish import reviewed_order_hash
+    from backend.services.final_caption_alignment import build_review
+    from backend.utils.ffmpeg_utils import get_ffmpeg_path
+    jid,report,path=v2_selection
+    report['polish_version']='polish_2'
+    for ch in report['chapters']:
+        ch['second_pass']=dict(version='polish_2',passed=True,clean_body=True,edit_hash=reviewed_order_hash(ch['scenes']))
+    path.write_text(json.dumps(report))
+    data=workspace.load(project['id']);pid=data['id'];ch=report['chapters'][1]
+    mid=data['cues'][1]
+    w=[(.37,4.74,mid['text'],.99)]
+    audit=build_review(path.parent,data,jid,ch,None,None,decoder=lambda *a:[w,w])
+    assert audit['complete'] and audit['aligned']==1
+    preview=workspace.candidate_preview(pid,jid,ch['id'])
+    assert preview['timing_audit']==audit and preview['timing_review']
+    assert preview['track']['output'][0]['start']==pytest.approx(.37)
+    save={k:preview['draft'][k] for k in ('aspect','scenes','subtitles','subtitle_style','local_simplified')}
+    save['timing_review']=preview['timing_review']
+    tampered=deepcopy(save);tampered['scenes'][0]['tempo']=.99
+    with pytest.raises(CaptionError,match='revision_conflict'):workspace.plan(pid,data['revision'],tampered)
+    saved=workspace.plan(pid,data['revision'],save)
+    assert saved['caption_timing']['token']==preview['timing_review']
+    (path.parent/'final-caption-clock.json').unlink()  # the approved clock is a frozen snapshot
+    workspace.profile=None
+    def render(d):
+        j=workspace.start_job(pid,'render',plan_hash=d['plan_hash'],approved=True)
+        assert wait_job(workspace,pid,j['id'])['status']=='completed'
+        return j['id'],workspace.download(pid,j['id'],'video')
+    j,v=render(saved)
+    srt=pysrt.open(str(workspace.download(pid,j,'subtitles')))
+    assert (srt[0].start.ordinal,srt[0].end.ordinal,srt[0].text)==(370,4740,mid['text'])
+    base=workspace.plan(pid,saved['revision'],dict(save,subtitles=False,timing_review=None))
+    _,plain=render(base)
+    def frame(file,t):
+        raw=subprocess.check_output([get_ffmpeg_path(),'-v','error','-ss',str(t),'-i',str(file),'-frames:v','1',
+                '-vf','crop=iw:ih/2:0:ih/2,format=gray','-f','rawvideo','-'])
+        return np.frombuffer(raw,np.uint8).astype(float)
+    def changed(t):return np.sum(np.abs(frame(v,t)-frame(plain,t))>50)
+    assert changed(.8)>changed(.15)+20  # accepted onset, not original time 0

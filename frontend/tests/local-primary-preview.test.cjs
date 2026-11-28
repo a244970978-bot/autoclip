@@ -4,14 +4,14 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = readFileSync(path.join(__dirname, '../../backend/assets/local_captions/app.js'), 'utf8').replace('start().catch(fail);', '');
-function ui() {
+function ui(pathname = '/') {
   const elements = new Map();
   class Element {
     constructor(tag) { this.tag = tag; this.children = []; this.textContent = ''; this.hidden = false; }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = nodes; }
   }
-  const context = vm.createContext({URLSearchParams, localStorage:{getItem:()=>null}, window:{location:{pathname:'/',search:''}}, document:{createElement:t=>new Element(t), getElementById(id){if (!elements.has(id)) elements.set(id,new Element(id));return elements.get(id);}}});
+  const context = vm.createContext({URLSearchParams, localStorage:{getItem:()=>null}, window:{location:{pathname,search:''}}, document:{createElement:t=>new Element(t), getElementById(id){if (!elements.has(id)) elements.set(id,new Element(id));return elements.get(id);}}});
   vm.runInContext(source, context);
   return {run:s=>vm.runInContext(s,context),elements};
 }
@@ -76,4 +76,36 @@ test('hidden preview pauses and visibility restoration never resumes it',()=>{
   assert.equal(v.run('paused'),1);
   v.run('document.hidden=false; pauseHiddenPreview();'); assert.equal(v.run('paused'),1);
   v.run('pauseHiddenPreview(true)'); assert.equal(v.run('paused'),2);
+});
+
+test('a seek never paints the target caption over the still-displayed preceding frame',()=>{
+  const v=ui('/projects/test');
+  v.run(`current={};sceneIndex=1; const s={start:8,end:10,tempo:2};
+    activePreview={draft:{scenes:[{start:16,end:18},s],subtitles:true},timing:[0,2,3],
+      track:{source:[{scene:1,start:8,end:10,text:'OLD SOURCE TEXT'}],output:[
+      {scene:0,start:0,end:2,text:'previous'},
+      {scene:1,start:2,end:2.5,text:'aligned beginning'},
+      {scene:1,start:2.5,end:3,text:'aligned ending'}]}};
+    const v=$('video');v.readyState=4;v.currentTime=8.1;v.seeking=true;
+    v.requestVideoFrameCallback=cb=>{v.cb=cb;return 1;};v.cancelVideoFrameCallback=()=>{};
+    $('caption').textContent='previous'; updateCaption();`);
+  assert.equal(v.elements.get('caption').textContent,'');
+  v.run("seekSourceFrame(8.1);v.seeking=false;updateCaption()");
+  assert.equal(v.elements.get('caption').textContent,'');
+  v.run("v.cb(0,{mediaTime:8.1});");
+  assert.equal(v.elements.get('caption').textContent,'aligned beginning');
+  // The audio/seek clock has already moved but the display is still on the same frame.
+  v.run("v.currentTime=9.1;updateCaption();");
+  assert.equal(v.elements.get('caption').textContent,'aligned beginning');
+  v.run("v.cb(0,{mediaTime:9.1});");
+  assert.equal(v.elements.get('caption').textContent,'aligned ending');
+  v.run("let stale=v.cb;seekSourceFrame(8.1);stale(0,{mediaTime:9.1});");
+  assert.equal(v.elements.get('caption').textContent,'');
+});
+
+test('only a reviewed timing token accompanies the exact approved draft, never the manual plan',()=>{
+  const v=ui();
+  v.run("api=(path,body)=>body; const draft={aspect:'original',subtitle_style:'clean',subtitles:true,scenes:[]}");
+  assert.equal(v.run("persistDraft('p',1,draft,'synthetic-token').timing_review"),'synthetic-token');
+  assert.equal(v.run("Object.hasOwn(persistDraft('p',1,draft), 'timing_review')"),false);
 });

@@ -88,7 +88,11 @@ def main():
                     if pick:
                         winner = next(c for c in chapters['chapters'] if c['id'] == pick['chapter_id'])
                         progress(0, 1, 'polish')
+                        from backend.services.postcut_framing import write_framing
+                        write_framing(task_path.parent, data, job['id'], winner, video, project_cancellation.run)
                         write_notes(task_path.parent, data, job['id'], winner, video, project_cancellation.run)
+                        from backend.services.final_caption_alignment import build_review
+                        build_review(task_path.parent,data,job['id'],winner,video,project_cancellation.run)
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             atomic(task_path.parent / 'chapters.json', chapters)
@@ -101,7 +105,7 @@ def main():
             with project_cancellation.bind(data['id']):
                 render_draft(data['id'], video, Draft.model_validate(data['draft']), job['id'],
                              lambda value: atomic(task_path.parent / 'progress.json', {'fraction': value / 100}),
-                             brand_outro=False)
+                             brand_outro=False, local_caption_track=task['track'])
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             # Turning off burned captions does not discard the independently exportable SRT.

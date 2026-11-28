@@ -38,7 +38,19 @@ class CropPoint(BaseModel):
     ease: float = Field(default=0, ge=0, le=2)
 
 
+class FramingWindow(BaseModel):
+    """A supported speaker shot in local source seconds relative to the locked edit."""
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    kind: Literal["group", "speaker"] = "group"
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    punch: float = Field(ge=1, le=1.65)
+    focus_x: float = Field(ge=0, le=1)
+    focus_y: float = Field(ge=0, le=1)
+
+
 class Scene(BaseModel):
+    framing_windows: list[FramingWindow] | None = Field(default=None, max_length=80)
     emphasis: tuple[float, float] | None = None
     tempo: float = Field(default=1, ge=.9, le=1.18)
     portrait_hold: float | None = Field(default=None, ge=.1)
@@ -65,6 +77,13 @@ class Scene(BaseModel):
 
     @model_validator(mode='after')
     def interval(self):
+        if self.framing_windows:
+            end = 0.
+            for v in self.framing_windows:
+                if (v.start < end or not v.start < v.end <= self.end-self.start+.00001
+                        or self.emphasis is not None or self.portrait_hold is not None):
+                    raise ValueError('Invalid post-cut framing window')
+                end = v.end
         if self.portrait_hold is not None and (self.emphasis is not None or self.portrait_hold > self.end-self.start+.001):
             raise ValueError('Portrait hold must be inside one shot')
         if self.emphasis is not None and not self.start <= self.emphasis[0] < self.emphasis[1] <= self.end:

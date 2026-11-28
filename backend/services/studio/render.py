@@ -213,7 +213,7 @@ def _decoded_video_seconds(path, fps, expected) -> float:
     return frames / (fps if fps and fps > 0 else 30)
 
 
-def render_draft(project_id, video, draft: Draft, job_id, progress, *, brand_outro=False, html_template=None, html_fallback=None, features=None, safe_area='xiaohongshu', requested_template=None):
+def render_draft(project_id, video, draft: Draft, job_id, progress, *, brand_outro=False, html_template=None, html_fallback=None, features=None, safe_area='xiaohongshu', requested_template=None, local_caption_track=None):
     info = _probe(video)
     validate_scenes(draft.scenes, info.get('duration', 0))
     source_w, source_h = info.get('width'), info.get('height')
@@ -231,7 +231,10 @@ def render_draft(project_id, video, draft: Draft, job_id, progress, *, brand_out
         warnings.append('原素材没有音轨，本次导出无声')
     packaged = draft.packaging is not None
     # Template packaging carries its own captions and title; the legacy subtitle/title path stays off.
-    entries = _load_srt_entries(project_id) if draft.subtitles and not packaged else []
+    if local_caption_track is not None and (packaged or draft.language!='source' or draft.id!='captions'
+            or [local_caption_track['width'], local_caption_track['height']] != [w,h]):
+        raise ValueError('Incompatible reviewed caption track')
+    entries = _load_srt_entries(project_id) if draft.subtitles and not packaged and local_caption_track is None else []
     # Only transmit the subtitle rows used by this draft, never unrelated transcript text.
     from backend.pipeline.quality import to_seconds
     entries = [e.copy() for e in entries if any(to_seconds(e['start_time']) < s.end and to_seconds(e['end_time']) > s.start for s in draft.scenes)]
@@ -245,7 +248,7 @@ def render_draft(project_id, video, draft: Draft, job_id, progress, *, brand_out
     font = resolve_cjk_font()
     if hook and draft.title_style not in title_art.STYLES and not font:
         raise UserFacingError('缺少中文字体，无法烧录开头文字，请安装 Noto Sans CJK')
-    if draft.subtitles and not entries and not packaged:
+    if draft.subtitles and not entries and not packaged and not (local_caption_track or {}).get('source'):
         warnings.append('原素材没有可用字幕，本次未烧录字幕')
     # Fail a spent model budget before starting encode; ffmpeg/HTML capture are local work.
     project_cancellation.checkpoint(project_id)
@@ -255,14 +258,14 @@ def render_draft(project_id, video, draft: Draft, job_id, progress, *, brand_out
             project_id, video, draft, job_id, progress, info, w, h, warnings, keep_audio,
             entries, hook, font, brand_outro=brand_outro, html_template=html_template,
             html_fallback=html_fallback, features=features, safe_area=safe_area,
-            requested_template=requested_template,
+            requested_template=requested_template, local_caption_track=local_caption_track,
         )
 
 
 def _encode_draft(
     project_id, video, draft, job_id, progress, info, w, h, warnings, keep_audio,
     entries, hook, font, *, brand_outro, html_template, html_fallback, features, safe_area,
-    requested_template,
+    requested_template, local_caption_track=None,
 ):
     """ffmpeg / HTML overlay wall clock. Paused from the clip-job model budget (P1 #8)."""
     packaged = draft.packaging is not None
@@ -337,7 +340,14 @@ def _encode_draft(
                     for i, scene in enumerate(draft.scenes):
                         duration = audio.scene_duration(scene)
                         srt = folder / f'{i}.srt'
-                        body = slice_srt(entries, scene.start, scene.end, subtitle_line_limit(w, h, draft.subtitle_style))
+                        if local_caption_track is not None:
+                            from backend.services.local_captions import srt_body
+                            # Burn reviewed pages after retiming, on the exact final clock used by the web UI and SRT.
+                            offset = local_caption_track['scene_offsets'][i]
+                            body = srt_body([dict(r,start=max(0,r['start']-offset),end=r['end']-offset)
+                                             for r in local_caption_track['output'] if r['scene']==i]) if draft.subtitles else ''
+                        else:
+                            body = slice_srt(entries, scene.start, scene.end, subtitle_line_limit(w, h, draft.subtitle_style))
                         if body:
                             srt.write_text(body, encoding='utf-8')
                         title = folder / 'title.txt'
@@ -406,7 +416,7 @@ def _encode_draft(
                             ass_path.write_text(packaging_render.scene_ass(draft.packaging, draft.scenes, i, layout=draft.layout), encoding='utf-8')
                             built = packaging_render.scene_video_graph(draft, scene, i, ass_path, w, h)
                         else:
-                            built = _build_filter(req, spec, srt if body else None, title if hook and i == 0 and draft.title_style == 'plain' else None, font, draft.subtitle_style)
+                            built = _build_filter(req, spec, srt if body and local_caption_track is None else None, title if hook and i == 0 and draft.title_style == 'plain' else None, font, draft.subtitle_style)
                         clip_path = folder / f'{i}.mkv'
                         artwork = None
                         backdrop = None
@@ -457,12 +467,12 @@ def _encode_draft(
                             cmd += ['-map', f'[{last}]']
                         else:
                             cmd += ['-map', '0:v:0']
-                        if scene.punch > 1:
+                        if scene.punch > 1 or scene.framing_windows:
                             # Crop the source picture before original layout/subtitles; restore its dimensions.
                             z, x, y = scene.punch, scene.focus_x, scene.focus_y
                             punch = (f'[0:v]scale=2*trunc(iw*{z}/2):2*trunc(ih*{z}/2),'
                                      f'crop=2*round(iw/{z}/2):2*round(ih/{z}/2):(iw-ow)*{x}:(ih-oh)*{y},setsar=1')
-                            if scene.emphasis or scene.portrait_hold:
+                            if scene.emphasis or scene.portrait_hold or scene.framing_windows:
                                 from backend.services.local_emphasis import animated_filter
                                 size = (int(info['width']), int(info['height']))
                                 if info.get('rotation', 0) % 180 == 90:
@@ -482,6 +492,15 @@ def _encode_draft(
                                 cmd[cmd.index('0:v:0')]='[rawtempo]'
                             graph += f';[{last}]trim=duration={scene.end-scene.start:.7f},setpts=(PTS-STARTPTS)/{scene.tempo},fps=30[paced]'
                             cmd[cmd.index(f'[{last}]')]='[paced]'
+                            last='paced'
+                        if local_caption_track is not None and body:
+                            combined = _build_filter(ExportRequest(project_id,draft.id,layout='none'),spec,srt,None,font,draft.subtitle_style)
+                            mapped = cmd.index('-map')+1
+                            input_pad = cmd[mapped] if graph else '[0:v]'
+                            final = combined[0].replace('[0:v]',input_pad+'setpts=PTS-STARTPTS,',1)
+                            graph = ';'.join(filter(None,(graph,final)))
+                            cmd[mapped] = '[sub]'
+                            last = 'sub'
                         if keep_audio:
                             graph = ';'.join(filter(None, [graph, audio.cut_filters(silence_input, duration, scene.tempo, scene.end-scene.start)]))
                             cmd += ['-map', '[audioout]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2']

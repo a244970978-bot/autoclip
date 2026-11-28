@@ -70,33 +70,54 @@ def parse_cues(path: Path, duration: float) -> list[dict]:
     return result
 
 
-def caption_track(cues, draft: dict, source_info: dict) -> dict:
-    """Use the same pagination/clipping and whole-frame offsets as the burned export."""
+def caption_track(cues, draft: dict, source_info: dict, fixes=()) -> dict:
+    """One final cut clock. Preserve original words; combine simultaneous captions for one display."""
     from backend.services.publish_export import slice_srt, subtitle_line_limit
     from backend.services.studio.models import Draft
-    from backend.services.studio.audio import scene_duration
-    from backend.services.studio.packaging_render import timeline
+    from backend.services.final_caption_alignment import cut_spec, offsets
     d = Draft.model_validate(draft)
-    width, height = (1080, 1920) if d.aspect == 'portrait' else (source_info['width'], source_info['height'])
-    entries = [{'start_time': str(pysrt.SubRipTime(milliseconds=round(c['start'] * 1000))),
-                'end_time': str(pysrt.SubRipTime(milliseconds=round(c['end'] * 1000))), 'text': c['text']}
-               for c in cues]
-    if d.local_simplified:
-        from backend.services.local_emphasis import simplified
-        entries = [dict(e,text=simplified(c['text'])) for e,c in zip(entries,cues)
-                   if any(s.start < c['end'] and c['start'] < s.end for s in d.scenes)]
+    wh = source_info['width'], source_info['height']
+    if source_info.get('rotation',0) % 180 == 90:
+        wh = wh[::-1]
+    width, height = (int(x)//2*2 for x in {'portrait': (1080,1920), 'landscape': (1920,1080)}.get(d.aspect, wh))
+    line_limit = subtitle_line_limit(width,height,d.subtitle_style)
+    clock = offsets(cut_spec(draft['scenes']))
+    corrections = {(n,k):(a,b) for n,k,a,b in fixes}
     output, source = [], []
-    for i, ((start, end, offset), scene) in enumerate(zip(timeline(d.scenes), d.scenes)):
-        length = scene_duration(scene)
-        body = slice_srt(entries, start, end, subtitle_line_limit(width, height, d.subtitle_style))
-        for cue in pysrt.from_string(body):
-            a, b = cue.start.ordinal / 1000, min(cue.end.ordinal / 1000, length*scene.tempo)
-            if a >= b:
-                continue
-            source.append({'scene': i, 'start': start + a, 'end': start + b, 'text': cue.text})
-            output.append({'scene': i, 'start': offset + a/scene.tempo, 'end': offset + b/scene.tempo, 'text': cue.text})
-    return {'source': source, 'output': output, 'duration': sum(scene_duration(s) for s in d.scenes),
-            'enabled': d.subtitles, 'width': width, 'height': height}
+    for i,scene in enumerate(d.scenes):
+        start,end = scene.start,scene.end
+        entries=[]
+        for c in cues:
+            if c['end']<=start or c['start']>=end:continue
+            a,b = corrections.get((i,c['id']), (c['start'],c['end']))
+            text = c['text']
+            if d.local_simplified:
+                from backend.services.local_emphasis import simplified
+                text = simplified(text)
+            entries.append({'start_time': str(pysrt.SubRipTime(milliseconds=round(a*1000))),
+                            'end_time': str(pysrt.SubRipTime(milliseconds=round(b*1000))), 'text':text})
+        pages = pysrt.from_string(slice_srt(entries,start,end,line_limit))
+        # Onsets and offsets can overlap in ASR. One explicit block lists both utterances,
+        # rather than browser showing the first while libass independently draws both.
+        events={}
+        cap=min(end-start,(clock[i+1]-clock[i])*scene.tempo)
+        for k,cue in enumerate(pages):
+            a,b=cue.start.ordinal/1000, min(cue.end.ordinal/1000,cap)
+            if a>=b:continue
+            events.setdefault(a,[]).append((k,cue.text));events.setdefault(b,[]).append((k,None))
+        active={}; last=0.
+        for time,changes in sorted(events.items()):
+            if active and time>last:
+                text='\n'.join(active[k] for k in sorted(active))
+                source.append({'scene':i,'start':start+last,'end':start+time,'text':text})
+                output.append({'scene':i,'start':clock[i]+last/scene.tempo,
+                               'end':min(clock[i+1],clock[i]+time/scene.tempo),'text':text})
+            for k,v in changes:
+                if v is None: active.pop(k,None)
+                else: active[k]=v
+            last=time
+    return {'source':source,'output':output,'duration':clock[-1],'scene_offsets':clock,
+            'enabled':d.subtitles,'width':width,'height':height}
 
 
 class CaptionWorkspace:
@@ -236,6 +257,7 @@ class CaptionWorkspace:
         tmp.write_text(srt_body(data['cues']), encoding='utf-8')
         os.replace(tmp, target)
         data['subtitle_sha256'] = digest(target)
+        data.pop('caption_timing',None)
         data['plan_hash'] = None
 
     def edit_captions(self, pid, revision, edits):
@@ -266,13 +288,28 @@ class CaptionWorkspace:
             if data['revision'] != revision or data['status'] != 'ready':
                 raise CaptionError('revision_conflict')
             # This entry never translates, generates narration/frames, or activates templates.
+            draft = dict(draft)
+            timing_token = draft.pop('timing_review',None)
             d = Draft(id='captions', title='AutoClip', hook='', language='source', layout='fit',
                       original_audio=True, **draft)
             validate_scenes(d.scenes, data['info']['duration'])
+            saved_timing = {}
+            if timing_token is not None:
+                from backend.services.final_caption_alignment import TOKEN,load_review
+                token = TOKEN.fullmatch(timing_token) if isinstance(timing_token,str) else None
+                if not token:
+                    raise CaptionError('revision_conflict')
+                jid,cid = token.groups()
+                matched,_ = self._analysis_result(data,jid)
+                review = load_review(self.path(pid)/'metadata'/('job-'+jid),data,jid,cid,d.model_dump()['scenes']) if matched else None
+                if not review or review['token']!=timing_token:
+                    raise CaptionError('revision_conflict')
+                saved_timing = {'token':timing_token,'fixes':review['fixes']}
+            data['caption_timing'] = saved_timing
             data['draft'] = d.model_dump()
             data['revision'] += 1
             payload = {'source_sha256': data['source_sha256'], 'subtitle_sha256': data['subtitle_sha256'],
-                       'revision': data['revision'], 'draft': data['draft']}
+                       'revision': data['revision'], 'draft': data['draft'], 'caption_timing': saved_timing}
             data['plan_hash'] = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                                          separators=(',', ':')).encode()).hexdigest()
             self.put(data)
@@ -338,7 +375,7 @@ class CaptionWorkspace:
             scope = (a, b)
         if kind not in ('render', 'transcribe', 'analyze'):
             raise CaptionError('invalid_job')
-        track = caption_track(data['cues'], data['draft'], data['info']) if kind == 'render' else None
+        track = caption_track(data['cues'], data['draft'], data['info'], data.get('caption_timing',{}).get('fixes',[])) if kind == 'render' else None
         self.space(max(256 * 1024**2, int(track['duration'] * 8 * 1024**2)) if track else 512 * 1024**2)
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
         if one_click:
@@ -504,6 +541,13 @@ class CaptionWorkspace:
                         choices.sort(key=lambda c: c['id'] != pick['chapter_id'])
                 report['previewable'] = [c['id'] for c in choices]
                 folder=self.path(pid)/'metadata'/('job-'+match['id'])
+                if pick and choices:
+                    from backend.services.postcut_framing import apply_framing
+                    chapter = choices[0]
+                    base = self._preview_draft(data, report, chapter)
+                    configured = apply_framing(folder, data, match['id'], chapter, base)
+                    if any(s.get('punch', 1) > 1 or s.get('framing_windows') for s in configured['scenes']):
+                        pick['camera'] = 'postcut_context'
                 report['director_ready']=[] if report.get('polish_version') == 'polish_2' else [c['id'] for c in choices if
                                           (folder/('director-'+c['id']+'.json')).is_file()]
             return report
@@ -651,6 +695,8 @@ class CaptionWorkspace:
                             raise CaptionError('not_found')
                         from backend.services.primary_relisten import safe_notes
                         notes = safe_notes(sidecar.parent, data, jid, cid)
+                        from backend.services.postcut_framing import apply_framing
+                        draft = apply_framing(sidecar.parent, data, jid, chapter, draft)
                     else:
                         draft = apply_emphasis(sidecar, data, jid, chapter, draft)
                         notes = []
@@ -660,7 +706,13 @@ class CaptionWorkspace:
                             draft,notes=read_variant(sidecar.with_name('director-'+chapter['id']+'.json'),data,jid,chapter,draft)
                         except (KeyError, ValueError, TypeError, OSError):
                             raise CaptionError('not_found') from None
-                    return {'draft': draft, 'director':bool(director),'relisten':notes, 'track': caption_track(data['cues'], draft, data['info']),
+                    from backend.services.final_caption_alignment import load_review
+                    aligned = load_review(sidecar.parent,data,jid,cid,draft['scenes']) if strict else None
+                    audit = {'complete': bool(aligned), 'checked': aligned['checked'] if aligned else 0,
+                             'aligned': len(aligned['fixes']) if aligned else 0}
+                    return {'draft': draft, 'director':bool(director),'relisten':notes,
+                            'timing_review':aligned['token'] if aligned else None, 'timing_audit':audit,
+                            'track':caption_track(data['cues'], draft, data['info'], aligned['fixes'] if aligned else []),
                             'revision': data['revision'], 'job_id': jid, 'chapter_id': cid}
             raise CaptionError('not_found')
 

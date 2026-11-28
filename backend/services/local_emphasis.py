@@ -63,6 +63,16 @@ def apply_emphasis(path, data, jid, chapter, draft):
 def animated_filter(scene, source_width, source_height):
     # Normalize PTS/frame rate first: one output per input frame. One motion
     # expression for preview/export: ramp in on the sentence, ramp out after.
+    if scene.framing_windows:
+        def steps(field):
+            expr = f'{getattr(scene, field):.6f}'
+            for window in reversed(scene.framing_windows):
+                expr = (f'if(gte(on/30,{window.start:.6f})*lt(on/30,{window.end:.6f}),'
+                        f'{getattr(window,field):.6f},{expr})')
+            return expr
+        return (f"[0:v]setpts=PTS-STARTPTS,fps=30,zoompan=z='{steps('punch')}':"
+                f"x='(iw-iw/zoom)*{steps('focus_x')}':y='(ih-ih/zoom)*{steps('focus_y')}':"
+                f"d=1:s={source_width}x{source_height}:fps=30,setsar=1")
     if scene.portrait_hold is not None:
         ramp=f'lt(on/30,{scene.portrait_hold:.6f})'
     else:
