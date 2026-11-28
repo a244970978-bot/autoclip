@@ -33,7 +33,7 @@ def test_failure_and_corrupt_receipt_are_not_a_clean_transcript(tmp_path):
     def unavailable(*args):
         raise OSError('unavailable')
     write_notes(tmp_path, data, 'job', chapter, None, None, decode=unavailable)
-    path = tmp_path/'primary-relisten.json'
+    path = tmp_path/'primary-relisten-T01.json'
     assert json.loads(path.read_text())['complete'] is False
     path.write_text('null')
     assert not safe_notes(tmp_path, data, 'job', 'T01')

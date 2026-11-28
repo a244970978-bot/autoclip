@@ -119,10 +119,24 @@ function drawScenes() {
 }
 function showingPreview() { return !!activePreview && !sourceMode && !rendered; }
 function viewedDraft() { return showingPreview() ? activePreview.draft : localDraft; }
+// Optional audition aid only: the detail page still starts at the first edit.
+function speakerMoment(preview) {
+  if (!preview?.draft?.scenes || !preview.timing) return null;
+  for (const [i,s] of preview.draft.scenes.entries()) {
+    const window=s.framing_windows?.find(w => w.kind === 'speaker' && w.punch > 1 && w.end > w.start);
+    if (window && Number.isFinite(preview.timing[i])) return preview.timing[i] + window.start / (s.tempo || 1);
+  }
+  return null;
+}
 function updatePreviewControls() {
   const v = $('video'), isPreview = showingPreview();
   v.controls = !isPreview;
   $('previewSeek').hidden = !isPreview;
+  const moment=speakerMoment(activePreview), jump=$('speakerJump');
+  if (jump) {
+    jump.hidden = !isPreview || moment === null;
+    if (!jump.hidden) jump.textContent = t('see_speaker_moment') + ' · ' + clockLabel(moment);
+  }
   $('exportCandidate').hidden = !activePreview;
   $('exportCandidate').disabled = !!previewRequest || current?.jobs.some(isActive) || startingOneClick;
   $('play').textContent = activePreview ? t(isPreview && !v.paused ? 'one_click_pause' : 'one_click_play') : t('预览');
@@ -189,7 +203,7 @@ function updateTrack() {
 }
 function updateFraming(v, scene, apply, editable) {
   const stage = $('stage'), picture = $('picture'), controls = $('frameControls');
-  controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary;
+  controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary || !!activePreview?.camera_review;
   if (!v.videoWidth || !v.videoHeight || !stage.clientWidth) return;
   const fit = Math.min(stage.clientWidth/v.videoWidth, stage.clientHeight/v.videoHeight);
   const at = v.currentTime - (scene?.start || 0);
@@ -205,7 +219,7 @@ function updateFraming(v, scene, apply, editable) {
   }
   const badge=$('autoCamera');
   if (badge) {
-    badge.hidden = !apply || !detailChoice?.primary;
+    badge.hidden = !apply || (!detailChoice?.primary && !activePreview?.camera_review);
     const label = t(shot?.kind === 'speaker' ? 'cam_speaker_context' : z>1 ? 'cam_group_context' : 'cam_keep_wide')+' · '+z.toFixed(2)+'×';
     if (!badge.hidden && badge.textContent !== label) badge.textContent=label;
   }
@@ -842,6 +856,12 @@ async function start() {
   $('play').onclick = guarded(playDraft);
   $('oneClick').onclick = guarded(startOneClick);
   $('previewSeek').oninput = seekPreview;
+  $('speakerJump').onclick = guarded(async () => {
+    const at = speakerMoment(activePreview);
+    if (at === null || !showingPreview()) return;
+    seekPreview({target:{value:at}});
+    if (!document.hidden) await $('video').play();
+  });
   $('analyze').onclick = guarded(async () => {
     $('error').textContent = '';
     const scope = {start: optionalSeconds($('smartStart').value), end: optionalSeconds($('smartEnd').value)};

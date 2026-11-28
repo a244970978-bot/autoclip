@@ -130,3 +130,50 @@ def test_nearby_windows_can_hold_still_but_not_if_the_body_leaves_safe_area():
     assert changed['focus_x']<first['focus_x']
     face,geo=pose_fixture(1,x=.05)
     assert speaker_camera(face,geo,(1920,1080)) is None
+
+
+def test_full_scale_decode_peaks_do_not_disable_speaker_analysis(tmp_path, monkeypatch):
+    """A legal decoded float peak above 1 must not invalidate an entire locked cut."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import numpy as np
+    from backend.services import postcut_asd, postcut_framing
+    from backend.utils import ffmpeg_utils
+
+    ff = shutil.which('ffmpeg')
+    if not ff:
+        pytest.skip('requires installed ffmpeg')
+    # Unclipped synthetic float source: ensure the real decoder really overshoots.
+    tone = 'aevalsrc=1.04*sin(2*PI*400*t):s=16000:d=2'
+    wav = tmp_path / 'float.wav'
+    subprocess.run([ff, '-v', 'error', '-f', 'lavfi', '-i', tone, '-c:a', 'pcm_f32le', str(wav)], check=True)
+    floating = subprocess.check_output([ff, '-v', 'error', '-i', str(wav), '-f', 'f32le', '-'])
+    assert np.max(np.abs(np.frombuffer(floating, '<f4'))) > 1.01
+    monkeypatch.setattr(postcut_framing, 'TOOLS', tmp_path)
+    monkeypatch.setattr(ffmpeg_utils, 'get_ffmpeg_path', lambda: ff)
+    for name in ('local-mouth-observations', 'local-scene-observations'):
+        (tmp_path / name).touch()
+    (tmp_path / 'lr-asd-postcut').mkdir()
+    # No faces: the real input validator runs, no model downloads or fake winners.
+    monkeypatch.setattr(postcut_asd, '_weights', lambda _: None)
+    monkeypatch.setattr(postcut_asd, '_sessions', lambda _: (None, None, None))
+
+    def local_run(cmd, **kwargs):
+        if cmd[0] == ff and '-q:v' not in cmd:
+            return subprocess.run(cmd, **kwargs)
+        if cmd[0] == ff:
+            for n in range(50):
+                Path(cmd[-1] % n).touch()
+            return SimpleNamespace(stdout=b'')
+        if Path(cmd[0]).name == 'local-mouth-observations':
+            return SimpleNamespace(stdout=b'1 1 0\n' * (len(cmd)-1))
+        assert Path(cmd[0]).name == 'local-scene-observations'
+        return SimpleNamespace(stdout=b'{"ok":true,"faces":[],"shoulders":[]}\n' * (len(cmd)-1))
+
+    cut = postcut_framing.analyze_shot(wav, dict(id='test', start=0., end=2.), local_run, (960, 540))
+    assert cut['check'] == 'compared'
+    assert cut['audit']['reasons'] == {'missing_or_unstable_faces': 2}
+    assert cut['framing_windows'] == []

@@ -155,7 +155,8 @@
     "final_comparison_only": "本轮只有这一条符合正文剪顺、精华前置后仍连贯的首推条件；没有拿它和另一条成片做横比。",
     "cam_speaker_context": "声画支持的发言人中近景",
     "cam_group_context": "保留候选人物同框",
-    "cam_keep_wide": "保留原景"
+    "cam_keep_wide": "保留原景",
+    "see_speaker_moment": "看发言人近景"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -313,7 +314,8 @@
     "final_comparison_only": "Hem ana bölüm hem de başa taşınan açılış incelemesini geçen tek kurgu bu; karşılaştırılabilecek başka uygun son kurgu yoktu.",
     "cam_speaker_context": "Konuşmacı kadrajı (ses ve görüntü)",
     "cam_group_context": "Grup kadrajı",
-    "cam_keep_wide": "Özgün kadraj"
+    "cam_keep_wide": "Özgün kadraj",
+    "see_speaker_moment": "Konuşmacının yakın planını izle"
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -471,7 +473,8 @@
     "final_comparison_only": "本文と冒頭を前に移した後の確認を両方通過したのはこの編集だけです。比較できる別の完成候補はありませんでした。",
     "cam_speaker_context": "音声と映像から話者に寄る",
     "cam_group_context": "複数人を収める構図",
-    "cam_keep_wide": "元の構図"
+    "cam_keep_wide": "元の構図",
+    "see_speaker_moment": "話者のアップを見る"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -629,7 +632,8 @@
     "final_comparison_only": "Nur dieser Schnitt bestand die Prüfung von Hauptteil und vorgezogenem Einstieg; es gab keine weitere geeignete Endfassung zum Vergleich.",
     "cam_speaker_context": "Sprecherausschnitt (Ton und Bild)",
     "cam_group_context": "Gruppenausschnitt",
-    "cam_keep_wide": "Originalausschnitt"
+    "cam_keep_wide": "Originalausschnitt",
+    "see_speaker_moment": "Nahaufnahme ansehen"
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -787,7 +791,8 @@
     "final_comparison_only": "Только этот вариант прошёл проверку основной части и перенесённого начала; другого подходящего итогового монтажа для сравнения не было.",
     "cam_speaker_context": "План говорящего по звуку и видео",
     "cam_group_context": "Групповой план",
-    "cam_keep_wide": "Исходный план"
+    "cam_keep_wide": "Исходный план",
+    "see_speaker_moment": "Посмотреть крупный план"
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -945,7 +950,8 @@
     "final_comparison_only": "Só este corte passou na revisão do corpo e da abertura antecipada; não havia outra edição apta para comparar.",
     "cam_speaker_context": "Plano do falante (áudio e vídeo)",
     "cam_group_context": "Plano do grupo",
-    "cam_keep_wide": "Plano original"
+    "cam_keep_wide": "Plano original",
+    "see_speaker_moment": "Ver plano de quem fala"
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1103,7 +1109,8 @@
     "final_comparison_only": "Only this cut passed both the body and moved-opening reviews; there was no other eligible final edit to compare.",
     "cam_speaker_context": "Speaker context (audio + video)",
     "cam_group_context": "Group framing",
-    "cam_keep_wide": "Original framing"
+    "cam_keep_wide": "Original framing",
+    "see_speaker_moment": "Watch speaker close-up"
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -1261,7 +1268,8 @@
     "final_comparison_only": "Seul ce montage a passé les contrôles du corps et de l’accroche déplacée ; il n’y avait pas d’autre montage admissible à comparer.",
     "cam_speaker_context": "Plan de la personne qui parle (son et image)",
     "cam_group_context": "Plan de groupe",
-    "cam_keep_wide": "Cadrage original"
+    "cam_keep_wide": "Cadrage original",
+    "see_speaker_moment": "Voir le plan rapproché"
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -1419,7 +1427,8 @@
     "final_comparison_only": "본문과 핵심 발언을 앞으로 옮긴 도입부 검토를 모두 통과한 편집본은 이 하나뿐이어서 비교할 다른 최종 편집본이 없었습니다.",
     "cam_speaker_context": "음성과 영상으로 확인한 발화자 구도",
     "cam_group_context": "여러 인물을 담은 구도",
-    "cam_keep_wide": "원본 구도"
+    "cam_keep_wide": "원본 구도",
+    "see_speaker_moment": "발화자 클로즈업 보기"
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -1577,7 +1586,8 @@
     "final_comparison_only": "本輪只有這段符合正文流暢、亮點前置後仍連貫的首選條件，沒有另一段符合條件的成片可供比較。",
     "cam_speaker_context": "聲畫支持的發言人中近景",
     "cam_group_context": "保留候選人物同框",
-    "cam_keep_wide": "保留原景"
+    "cam_keep_wide": "保留原景",
+    "see_speaker_moment": "看發言人近景"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -1735,7 +1745,8 @@
     "final_comparison_only": "Chỉ bản này vượt qua cả khâu duyệt phần thân và câu mở đầu chuyển lên trước; không có bản dựng đủ điều kiện nào khác để so sánh.",
     "cam_speaker_context": "Khung người nói theo âm thanh và hình ảnh",
     "cam_group_context": "Khung nhóm",
-    "cam_keep_wide": "Khung gốc"
+    "cam_keep_wide": "Khung gốc",
+    "see_speaker_moment": "Xem cận cảnh người nói"
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -1893,7 +1904,8 @@
     "final_comparison_only": "Hanya suntingan ini yang lolos tinjauan isi dan pembuka yang dipindah ke awal; tidak ada suntingan akhir lain yang memenuhi syarat untuk dibandingkan.",
     "cam_speaker_context": "Bingkai pembicara (suara dan gambar)",
     "cam_group_context": "Bingkai kelompok",
-    "cam_keep_wide": "Bingkai asli"
+    "cam_keep_wide": "Bingkai asli",
+    "see_speaker_moment": "Lihat sorotan pembicara"
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -2051,6 +2063,7 @@
     "final_comparison_only": "Solo este corte superó la revisión del cuerpo y del inicio adelantado; no había otro montaje apto para comparar.",
     "cam_speaker_context": "Plano de quien habla (audio y vídeo)",
     "cam_group_context": "Plano de grupo",
-    "cam_keep_wide": "Encuadre original"
+    "cam_keep_wide": "Encuadre original",
+    "see_speaker_moment": "Ver plano de quien habla"
   }
 }

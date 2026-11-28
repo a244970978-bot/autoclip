@@ -632,7 +632,7 @@ def test_approved_retimed_preview_srt_and_burn_share_same_final_pages(workspace,
     with pytest.raises(CaptionError,match='revision_conflict'):workspace.plan(pid,data['revision'],tampered)
     saved=workspace.plan(pid,data['revision'],save)
     assert saved['caption_timing']['token']==preview['timing_review']
-    (path.parent/'final-caption-clock.json').unlink()  # the approved clock is a frozen snapshot
+    (path.parent/f"final-caption-clock-{ch['id']}.json").unlink()  # the approved clock is a frozen snapshot
     workspace.profile=None
     def render(d):
         j=workspace.start_job(pid,'render',plan_hash=d['plan_hash'],approved=True)
@@ -649,3 +649,49 @@ def test_approved_retimed_preview_srt_and_burn_share_same_final_pages(workspace,
         return np.frombuffer(raw,np.uint8).astype(float)
     def changed(t):return np.sum(np.abs(frame(v,t)-frame(plain,t))>50)
     assert changed(.8)>changed(.15)+20  # accepted onset, not original time 0
+
+
+def test_preparing_same_job_alternative_keeps_primary_and_approval_separate(workspace,project,v2_selection,monkeypatch):
+    from backend.services.editorial_polish import reviewed_order_hash
+    from backend.services import postcut_framing as cam, primary_relisten as notes, final_caption_alignment as clock
+    jid,report,path=v2_selection
+    original=report['chapters'][1]
+    alternate=deepcopy(original)
+    alternate['id']='T03'
+    # Distinct approved edit (different order signature/clock) within the same source.
+    for scene in alternate['scenes']:
+        scene['id']='other'+scene['id']
+    report.update(chapters=[original,alternate],polish_version='polish_2')
+    for c in report['chapters']:
+        c['second_pass']=dict(passed=True,version='polish_2',clean_body=True,edit_hash=reviewed_order_hash(c['scenes']))
+    path.write_text(json.dumps(report))
+    data=workspace.load(project['id']);pid=data['id'];jobdir=path.parent
+    def prepare(ch,z):
+        def cfg(_,s,*args):
+            return dict(id=s['id'],start=s['start'],end=s['end'],punch=z,focus_x=.5,focus_y=.5,framing_windows=[])
+        monkeypatch.setattr(cam,'analyze_shot',cfg)
+        cam.write_framing(jobdir,data,jid,ch,None,None)
+        mid=data['cues'][1]
+        ws=[(.37,4.74,mid['text'],.99)]
+        clock.build_review(jobdir,data,jid,ch,None,None,decoder=lambda *args:[ws,ws])
+        notes.write_notes(jobdir,data,jid,ch,None,None,decode=lambda *args:[
+            dict(cue=mid['id'],start=mid['start'],end=mid['end'],before=mid['text'],after='',basis='listen')])
+    prepare(original,1.12)
+    for kind in ('postcut-framing','final-caption-clock','primary-relisten'):
+        (jobdir/f"{kind}-{original['id']}.json").rename(jobdir/f'{kind}.json')
+    primary=workspace.candidate_preview(pid,jid,original['id'])
+    assert not workspace.candidate_preview(pid,jid,alternate['id'])['camera_review']
+    prepare(alternate,1.31)
+    assert workspace.candidate_preview(pid,jid,original['id'])==primary
+    other=workspace.candidate_preview(pid,jid,alternate['id'])
+    assert other['camera_review'] and primary['camera_review']
+    assert other['draft']['scenes'][0]['punch']==1.31 and primary['draft']['scenes'][0]['punch']==1.12
+    assert len(other['relisten'])==1 and other['timing_audit']['aligned']==1
+    assert other['track']['output'][0]['start']==pytest.approx(.37)
+    save={k:other['draft'][k] for k in ('aspect','scenes','subtitles','subtitle_style','local_simplified')}
+    with pytest.raises(CaptionError,match='revision_conflict'):
+        workspace.plan(pid,data['revision'],dict(save,timing_review=primary['timing_review']))
+    assert workspace.load(pid)['plan_hash']==data.get('plan_hash')
+    saved=workspace.plan(pid,data['revision'],dict(save,timing_review=other['timing_review']))
+    assert saved['caption_timing']['token']==other['timing_review']
+    assert not any(j['kind']=='render' for j in saved['jobs'])

@@ -7,6 +7,7 @@ from pathlib import Path
 from subprocess import SubprocessError
 
 from backend.core.project_cancellation import ProjectDeleted, JobStopped
+from backend.services.candidate_receipts import receipt_file
 from backend.services.local_captions import CaptionError, atomic
 
 V = 'postcut_av_2'
@@ -180,7 +181,10 @@ def analyze_shot(video,scene,run,source_size=None):
             settings['check']='short_shot' if span<1.6 else 'model_unavailable'
             if span<1.6 or not (TOOLS/'lr-asd-postcut').is_dir():
                 return settings
-            pcm=np.frombuffer(execute(before+['-map','0:a:0','-ac','1','-ar','16000','-f','f32le','pipe:1'],40),'<f4')
+            # Float AAC decodes can exceed full scale; the model expects normalized
+            # signed-16 PCM. Quantize its private input, never the edited soundtrack.
+            raw=execute(before+['-map','0:a:0','-ac','1','-ar','16000','-f','s16le','pipe:1'],40)
+            pcm=np.frombuffer(raw,'<i2').astype(np.float32)/32768.
             from backend.services.postcut_asd import active_regions
             audit={}
             regions=active_regions(frames,faces,pcm,audit=audit)
@@ -211,13 +215,13 @@ def write_framing(jobdir,data,jid,chapter,video,run):
     info=data.get('info',{})
     size=(info.get('width') or 0,info.get('height') or 0)
     configs=[analyze_shot(video,s,run,size) for s in chapter['scenes']]
-    atomic(jobdir/'postcut-framing.json',dict(**binding(data,jid,chapter),settings=configs))
+    atomic(receipt_file(jobdir,chapter['id'],'postcut-framing'),dict(**binding(data,jid,chapter),settings=configs))
 
 
 def apply_framing(jobdir,data,jid,chapter,draft):
     from backend.services.studio.models import Scene
-    path=jobdir/'postcut-framing.json'
     try:
+        path = receipt_file(jobdir,chapter['id'],'postcut-framing',read=True)
         if path.is_symlink() or not path.is_file() or path.stat().st_size>100_000:
             return draft
         receipt=json.loads(path.read_text())

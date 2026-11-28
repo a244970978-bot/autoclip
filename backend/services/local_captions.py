@@ -577,7 +577,7 @@ class CaptionWorkspace:
         if not match:
             return None, None
         path = self.path(data['id']) / 'metadata' / ('job-' + match['id']) / 'chapters.json'
-        if path.is_symlink():
+        if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
             return None, None
         try:
             report = json.loads(path.read_text())
@@ -690,13 +690,16 @@ class CaptionWorkspace:
                     from backend.services.local_emphasis import apply_emphasis
                     sidecar = self.path(pid) / 'metadata' / ('job-'+jid) / ('emphasis-'+chapter['id']+'.json')
                     strict = report.get('polish_version') == 'polish_2'
+                    camera_review = False
                     if strict:
                         if director:
                             raise CaptionError('not_found')
                         from backend.services.primary_relisten import safe_notes
-                        notes = safe_notes(sidecar.parent, data, jid, cid)
+                        notes = safe_notes(sidecar.parent, data, jid, cid, chapter=chapter)
                         from backend.services.postcut_framing import apply_framing
-                        draft = apply_framing(sidecar.parent, data, jid, chapter, draft)
+                        configured = apply_framing(sidecar.parent, data, jid, chapter, draft)
+                        camera_review = configured is not draft  # Only an exact, validated receipt yields a new draft.
+                        draft = configured
                     else:
                         draft = apply_emphasis(sidecar, data, jid, chapter, draft)
                         notes = []
@@ -710,7 +713,7 @@ class CaptionWorkspace:
                     aligned = load_review(sidecar.parent,data,jid,cid,draft['scenes']) if strict else None
                     audit = {'complete': bool(aligned), 'checked': aligned['checked'] if aligned else 0,
                              'aligned': len(aligned['fixes']) if aligned else 0}
-                    return {'draft': draft, 'director':bool(director),'relisten':notes,
+                    return {'draft': draft, 'director':bool(director),'relisten':notes,'camera_review':camera_review,
                             'timing_review':aligned['token'] if aligned else None, 'timing_audit':audit,
                             'track':caption_track(data['cues'], draft, data['info'], aligned['fixes'] if aligned else []),
                             'revision': data['revision'], 'job_id': jid, 'chapter_id': cid}

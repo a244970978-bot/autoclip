@@ -1,4 +1,4 @@
-"""Prepare local post-cut timing evidence for the validated primary edit. Never render or export."""
+"""Prepare local post-cut timing evidence for a validated local edit. Never render or export."""
 import argparse, json, os, sys
 from pathlib import Path
 import subprocess
@@ -7,8 +7,10 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--project-dir',required=True,type=Path)
     parser.add_argument('--job',required=True)
+    parser.add_argument('--candidate', help='A separately reviewed hook-first cut in the same whole-transcript analysis (e.g. T02)')
     args=parser.parse_args()
     import re
+    if args.candidate is not None and not re.fullmatch(r'T[0-9]{2}',args.candidate): raise SystemExit('invalid candidate')
     if not re.fullmatch('[a-f0-9]{32}',args.job): raise SystemExit('invalid job')
     sys.addaudithook(lambda e,a: (_ for _ in ()).throw(PermissionError('offline')) if e=='socket.connect' else None)
     os.environ.update(HF_HUB_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',ORT_DISABLE_TELEMETRY='1')
@@ -22,7 +24,10 @@ def main():
         raise SystemExit('job does not match this revision')
     r=json.loads((j/'chapters.json').read_text());pick=CaptionWorkspace.primary_pick(data,r)
     if not pick:raise SystemExit('no verified primary')
-    c=next(c for c in r['chapters'] if c['id']==pick['chapter_id'])
+    cid=args.candidate or pick['chapter_id']
+    c=next((c for c in r['chapters'] if c.get('id')==cid),None)
+    if (not c or c.get('mode')!='hook_first' or CaptionWorkspace._preview_draft(data,r,c) is None):
+        raise SystemExit('candidate did not pass final hook review')
     print(json.dumps(build_review(j,data,args.job,c,p/'raw/input.mp4',subprocess.run)),flush=True)
 
 if __name__=='__main__':main()

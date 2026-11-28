@@ -109,3 +109,14 @@ test('only a reviewed timing token accompanies the exact approved draft, never t
   assert.equal(v.run("persistDraft('p',1,draft,'synthetic-token').timing_review"),'synthetic-token');
   assert.equal(v.run("Object.hasOwn(persistDraft('p',1,draft), 'timing_review')"),false);
 });
+
+test('optional speaker shortcut uses the finished cut clock and never points to a group crop', () => {
+  const v = ui('/projects/test');
+  v.run(`activePreview={timing:[0,5.0,10.0],draft:{scenes:[
+    {start:80,end:85,framing_windows:[{kind:'group',start:.5,end:3,punch:1.3}]},
+    {start:50,end:56,tempo:1.2,framing_windows:[{kind:'speaker',start:2.4,end:4.8,punch:1.8}]}]}}`);
+  assert.equal(v.run('speakerMoment(activePreview)'),7);
+  v.run("activePreview.draft.scenes[1].framing_windows[0].kind='group'");
+  assert.equal(v.run('speakerMoment(activePreview)'),null);
+  assert.equal(v.run('speakerMoment(null)'),null);
+});

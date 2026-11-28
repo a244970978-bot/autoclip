@@ -7,6 +7,7 @@ import re
 from subprocess import SubprocessError
 
 from backend.core.project_cancellation import JobStopped, ProjectDeleted
+from backend.services.candidate_receipts import receipt_file
 from backend.services.local_captions import atomic, CaptionError
 from backend.services.local_caption_relisten import norm
 from backend.services.studio.audio import scene_duration
@@ -144,13 +145,13 @@ def build_review(jobdir,data,jid,chapter,video,run,*,decoder=decode):
     # Store no ASR alternatives, audio or generated wording. A cue may only be timed in its retained shot.
     evidence=dict(version=VERSION,source=data['source_sha256'],sub=data['subtitle_sha256'],job=jid,clip=chapter['id'],
                   spec=signature(spec),complete=complete,checked=checked,fixes=fixes)
-    atomic(jobdir/'final-caption-clock.json',evidence)
+    atomic(receipt_file(jobdir,chapter['id'],'final-caption-clock'),evidence)
     return {'complete':complete,'checked':checked,'aligned':len(fixes)}
 
 
 def load_review(jobdir,data,jid,cid,scenes):
-    path=jobdir/'final-caption-clock.json'
     try:
+        path = receipt_file(jobdir,cid,'final-caption-clock',read=True)
         if path.is_symlink() or not path.is_file() or path.stat().st_size>131072:return None
         r=json.loads(path.read_text())
         spec=cut_spec(scenes)
