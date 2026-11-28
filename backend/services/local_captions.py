@@ -679,7 +679,7 @@ class CaptionWorkspace:
             return None
         return d.model_dump()
 
-    def candidate_preview(self, pid, jid, cid, director=False, *, composition=False):
+    def candidate_preview(self, pid, jid, cid, director=False, *, composition=False, sentence=False):
         with self.lock:
             data = self.load(pid)
             _, report = self._analysis_result(data, jid)
@@ -714,7 +714,15 @@ class CaptionWorkspace:
                     audit = {'complete': bool(aligned), 'checked': aligned['checked'] if aligned else 0,
                              'aligned': len(aligned['fixes']) if aligned else 0}
                     comparison = {}
-                    if composition:
+                    if sentence:
+                        if director or composition or not strict or not aligned:
+                            raise CaptionError('not_found')
+                        from backend.services.sentence_composition import load_sentence_proof
+                        proof = load_sentence_proof(sidecar.parent, data, jid, chapter, draft)
+                        if not proof or proof.get('whole_sentence') is not True:
+                            raise CaptionError('not_found')
+                        comparison = {'composition': proof}
+                    elif composition:
                         from backend.services.composition_proof import load_proof
                         proof = load_proof(sidecar.parent, data, jid, chapter, draft) if strict and camera_review and not director else None
                         if not proof:

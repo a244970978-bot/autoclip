@@ -724,3 +724,32 @@ def test_composition_is_an_explicit_get_only_variant_not_part_of_the_approvable_
         assert 'composition' not in client.get(url).json()
         assert client.post(url+'?composition=true',headers={'origin':origin,'x-autoclip-local':'1'}).status_code == 405
         assert not any(j['kind']=='render' for j in workspace.load(src)['jobs'])
+
+
+def test_whole_sentence_requires_its_own_evidence_and_never_falls_back_to_one_second(workspace, project, v2_selection, monkeypatch):
+    from backend.services import composition_proof, sentence_composition, final_caption_alignment
+    from backend.services.editorial_polish import reviewed_order_hash
+    jid, report, path = v2_selection
+    ch=report['chapters'][1]
+    ch['second_pass']=dict(passed=True,version='polish_2',clean_body=True,edit_hash=reviewed_order_hash(ch['scenes']))
+    report.update(chapters=[ch],polish_version='polish_2')
+    path.write_text(json.dumps(report))
+    monkeypatch.setattr(final_caption_alignment,'load_review', lambda *args:dict(checked=1,fixes=[],token='synthetic-token'))
+    p=dict(scene_id=ch['scenes'][0]['id'],start=1.,end=2.,punch=2.2,focus_x=.5,focus_y=.5,
+           crop_width=320,crop_height=180,body_share=.31)
+    monkeypatch.setattr(composition_proof,'load_proof',lambda *args:p)
+    src=project['id'];origin='http://127.0.0.1:19784'
+    with TestClient(create_caption_app(workspace),base_url=origin,client=('127.0.0.1',1234)) as client:
+        u=f'/api/projects/{src}/analysis/{jid}/candidates/{ch["id"]}/preview'
+        base=client.get(u).json()
+        assert client.get(u+'?sentence=true').status_code==404
+        monkeypatch.setattr(sentence_composition,'load_sentence_proof',lambda *args:p)
+        assert client.get(u+'?sentence=true').status_code==404
+        result=dict(p,end=5.,whole_sentence=True,foreground_share=.30)
+        monkeypatch.setattr(sentence_composition,'load_sentence_proof',lambda *args:result)
+        edited=client.get(u+'?sentence=true')
+        assert edited.status_code==200 and edited.json()==dict(base,composition=result)
+        assert client.get(u+'?sentence=true&composition=true').status_code==404
+        assert client.get(u+'?sentence=true&director=true').status_code==404
+        assert 'composition' not in client.get(u).json()
+        assert not any(z['kind']=='render' for z in workspace.load(src)['jobs'])

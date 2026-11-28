@@ -139,12 +139,15 @@ function updatePreviewControls() {
   const moment=speakerMoment(activePreview), jump=$('speakerJump');
   if (jump) {
     jump.hidden = !isPreview || moment === null;
-    if (!jump.hidden) jump.textContent = t('see_speaker_moment') + ' · ' + clockLabel(moment);
+    if (!jump.hidden) jump.textContent = t(activePreview?.composition?.whole_sentence === true ? 'see_speaker_sentence' : 'see_speaker_moment') + ' · ' + clockLabel(moment);
   }
   $('exportCandidate').hidden = !activePreview || !!activePreview.composition;
   const p=activePreview?.composition, notice=$('compositionNotice');
   notice.hidden=!p || !isPreview;
-  if(!notice.hidden) notice.textContent=t('small_crop_preview')+' · '+p.crop_width+'×'+p.crop_height+' px · '+t('upper_body_box')+' ≈ '+Math.round(p.body_share*100)+'%';
+  if(!notice.hidden) {
+    const measured=p.whole_sentence===true && Number.isFinite(p.foreground_share);
+    notice.textContent=t('small_crop_preview')+' · '+p.crop_width+'×'+p.crop_height+' px · '+t(measured?'speaker_pixels':'upper_body_box')+' ≈ '+Math.round((measured?p.foreground_share:p.body_share)*100)+'%';
+  }
   $('exportCandidate').disabled = !!previewRequest || current?.jobs.some(isActive) || startingOneClick;
   $('play').textContent = activePreview ? t(isPreview && !v.paused ? 'one_click_pause' : 'one_click_play') : t('预览');
 }
@@ -209,29 +212,33 @@ function updateTrack() {
   updateCaption();
 }
 function proofAt(p, scene, at, shot) {
-  return p && scene?.id===p.scene_id && shot?.kind==='speaker' && at>=p.start && at<p.end ? p : null;
+  return p && scene?.id===p.scene_id && (p.whole_sentence===true || shot?.kind==='speaker') && at>=p.start && at<p.end ? p : null;
 }
 function updateFraming(v, scene, apply, editable) {
   const stage = $('stage'), picture = $('picture'), controls = $('frameControls');
-  controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary || !!activePreview?.camera_review;
+  controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary || !!activePreview?.camera_review || !!activePreview?.composition;
   if (!v.videoWidth || !v.videoHeight || !stage.clientWidth) return;
   const fit = Math.min(stage.clientWidth/v.videoWidth, stage.clientHeight/v.videoHeight);
   const at = (showingPreview() && presentedTime!==null ? presentedTime : v.currentTime) - (scene?.start || 0);
   const originalShot = apply && scene?.framing_windows?.find(w => w.start <= at && at < w.end);
-  const proof = apply && proofAt(activePreview?.composition, scene, at, originalShot);
-  const shot = proof ? {...proof,kind:'speaker'} : originalShot;
+  const sentence = activePreview?.composition?.whole_sentence === true;
+  // On seek, never crop to the sentence before its decoded frame is presented.
+  const stableFrame = !sentence || (!v.seeking && (typeof v.requestVideoFrameCallback !== 'function' || presentedTime!==null));
+  const proof = apply && stableFrame && proofAt(activePreview?.composition, scene, at, originalShot);
+  // Do not resurrect the old isolated one-second speaker shot on either side.
+  const shot = proof ? {...proof,kind:'speaker'} : sentence && originalShot?.kind==='speaker' ? null : originalShot;
   let z = apply ? (shot?.punch ?? scene?.punch ?? 1) : 1;
   const x = shot?.focus_x ?? scene?.focus_x ?? .5, y = shot?.focus_y ?? scene?.focus_y ?? .5;
-  if(apply && scene?.portrait_hold && v.currentTime-scene.start >= scene.portrait_hold) z=1;
+  if(apply && !sentence && scene?.portrait_hold && v.currentTime-scene.start >= scene.portrait_hold) z=1;
   const tempo=apply ? scene?.tempo || 1 : 1;
   if(v.playbackRate!==tempo){v.preservesPitch=true;v.playbackRate=tempo;}
-  if (apply && scene?.emphasis) {
+  if (apply && !sentence && scene?.emphasis) {
     const [a,b]=scene.emphasis, at=v.currentTime;
     z=1+(z-1)*Math.max(0,Math.min(1,(at-a)/.32,(b+.32-at)/.32));
   }
   const badge=$('autoCamera');
   if (badge) {
-    badge.hidden = !apply || (!detailChoice?.primary && !activePreview?.camera_review);
+    badge.hidden = !apply || (!detailChoice?.primary && !activePreview?.camera_review && !activePreview?.composition);
     const label = t(shot?.kind === 'speaker' ? 'cam_speaker_context' : z>1 ? 'cam_group_context' : 'cam_keep_wide')+' · '+z.toFixed(2)+'×';
     if (!badge.hidden && badge.textContent !== label) badge.textContent=label;
   }
@@ -526,10 +533,12 @@ async function loadDetail(jobId, chapterId) {
     const choices = reportChoices(analysis);
     const rank = choices.findIndex(c => c.id === chapterId);
     if (rank < 0) throw new Error('revision_conflict');
+    const sentence = params.get('sentence') === '1';
     const comparison = params.get('composition') === '1';
-    const query = comparison ? '?composition=true' : params.get('director')==='1' ? '?director=true' : '';
+    if (sentence && (comparison || params.get('director')==='1')) throw new Error('revision_conflict');
+    const query = sentence ? '?sentence=true' : comparison ? '?composition=true' : params.get('director')==='1' ? '?director=true' : '';
     const preview = await api(`/api/projects/${pid}/analysis/${jobId}/candidates/${encodeURIComponent(chapterId)}/preview${query}`, null, 'GET');
-    if (comparison && !preview.composition) throw new Error('revision_conflict');
+    if ((sentence && preview.composition?.whole_sentence !== true) || (comparison && !preview.composition)) throw new Error('revision_conflict');
     if (!keep()) return;
     if (current.revision !== revision || current.subtitle_sha256 !== subtitleHash || preview.revision !== revision
         || preview.job_id !== jobId || preview.chapter_id !== chapterId) throw new Error('revision_conflict');
@@ -808,7 +817,7 @@ function describeExport(draft, track, revision, hash) {
     + `\n\n${t('字幕压进画面')}: ${draft.subtitles}\n${draft.aspect}\nV${revision}${hash ? '\n' + hash : ''}`;
 }
 async function prepareExport(candidate) {
-  if (activePreview?.composition || params.get('composition')==='1') return; // This audition cannot silently export the regular crop.
+  if (activePreview?.composition || params.get('sentence')==='1' || params.get('composition')==='1') return; // This audition cannot silently export the regular crop.
   if (candidate && (!activePreview || previewRequest || activePreview.revision !== current.revision)) throw new Error('revision_conflict');
   if (!candidate) await savePlan();
   const draft = candidate ? activePreview.draft : localDraft;
@@ -822,7 +831,7 @@ async function prepareExport(candidate) {
 }
 async function approveExport() {
   const target = approvalTarget;
-  if (activePreview?.composition || params.get('composition')==='1' || !target || target.pid !== current.id || $('approve').disabled) return;
+  if (activePreview?.composition || params.get('sentence')==='1' || params.get('composition')==='1' || !target || target.pid !== current.id || $('approve').disabled) return;
   $('approve').disabled = true; $('approvalError').textContent = '';
   try {
     if (target.preview && !target.hash) {

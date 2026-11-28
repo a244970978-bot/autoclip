@@ -154,3 +154,14 @@ test('actual picture scales only on the evidenced frames; the subtitle and viewp
   v.run('presentedTime=13.01; updateFraming(vid,scene,true,true)');
   assert.equal(v.run('vid.style.transform'),'scale(1.2)');
 });
+
+test('a full verified sentence holds the same crop until the last frame, not the end of a one-second block',()=>{
+  const v=ui('/projects/test');
+  v.run(`const sc={id:'synthetic',start:30,end:45,tempo:1.1}, p={scene_id:'synthetic',start:2.12,end:7.08,punch:2.3,focus_x:.23,focus_y:.36,whole_sentence:true};
+    const av={draft:{scenes:[sc]},timing:[0,15/1.1],composition:p};`);
+  for (let i=0;i<124;i++) assert.equal(v.run(`proofAt(p,sc,2.12+${i}/25,{kind:'group'})===p`),true);
+  for (const at of [2.08,7.08,8]) assert.equal(v.run(`proofAt(p,sc,${at},{kind:'speaker'})`),null);
+  assert.equal(v.run("proofAt({...p,whole_sentence:false},sc,4,{kind:'group'})"),null);
+  assert.equal(v.run("proofAt(p,{id:'another'},4,{kind:'group'})"),null);
+  assert.equal(v.run('speakerMoment(av)'),2.12/1.1);
+});

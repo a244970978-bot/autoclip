@@ -25,7 +25,7 @@ def number(value):
     return value
 
 
-def proof_path(folder, jid, cid):
+def proof_path(folder, jid, cid, *, sentence=False):
     folder = Path(folder)
     require(re.fullmatch(r'[0-9a-f]{32}', jid) and re.fullmatch(r'T[0-9]{2}', cid))
     require(folder.is_absolute() and '..' not in folder.parts and folder.is_dir()
@@ -42,11 +42,11 @@ def proof_path(folder, jid, cid):
             current = current.parent
     else:
         require(folder.resolve(strict=True) == folder)
-    p = folder / ('composition-preview-' + cid + '.json')
+    p = folder / (('sentence-composition-' if sentence else 'composition-preview-') + cid + '.json')
     require(not p.is_symlink())
     if p.exists():
         meta = p.stat()
-        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size <= 8192)
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size <= (512*1024 if sentence else 8192))
     return p
 
 
