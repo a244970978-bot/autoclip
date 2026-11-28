@@ -13,3 +13,9 @@
 **依赖和许可。** 已批准的 macOS 本地测试只使用 [DeepTalk-ASD 固定版本](https://github.com/huyyxy/DeepTalk-ASD/tree/f33d15e0bf2a565a82e25936dca7e67d9eaf8066) 的 3 个 LR-ASD ONNX 模型：声音前端 929,016 字节、视觉前端 1,603,451 字节、融合 832,913 字节。发布项目与[上游 LR-ASD](https://github.com/Junhua-Liao/LR-ASD)声明 MIT。权重仅本机使用，不随仓库再分发。源码注明预处理参考，哈希来自固定提交的 Git LFS 指针并在载入前复核；运行时不下载、不安装 DeepTalk 整套库、不使用声纹库或网络服务。开发环境可在已安装且兼容的 macOS SDK 上，用 clang、Foundation、Vision、ImageIO、CoreGraphics 将仓库 scripts/local_mouth_observations.m 和 scripts/local_scene_observations.m 分别编译为 .local/prepared/local-mouth-observations 和 .local/prepared/local-scene-observations。若系统工具不可用，不自动下载开发包或绕过隔离。卸下可选模型后不生成新的发言人窗口；本地既有预览记录不因此被篡改。
 
 **验收看三件事。** 跳切时能否消除上一刀的字幕；有竞争者或画外音时能否明确不点名；相同锁定剪序能否在预览与批准后渲染得到同一时间和取景配置。模型的分数不是说话人身份保证，自动测量不代替人工听审、画质与断网验收。
+
+**单刀深度复核（本机、按需）。** 常规一秒检测不变。已审核且有精华前置的候选，可从禁止联网的本机工作进程调用 `backend.services.postcut_deep_asd.review_candidate_scene(workspace,pid,jid,cid,scene_index,run)`，只复核这一刀（索引从 0 开始；1.8–65 秒）。该函数检查素材、字幕和分析版本，返回带完整剪序、候选、输入哈希以及二检版本的内存结果，不写预览、不批准导出，也不自动扫描全部候选。声音、画面和匹配仍只使用上述三个已批准的固定模型。
+
+第二种复核使用[原作者离线评估的取景](https://github.com/Junhua-Liao/LR-ASD/blob/e9b0ea340d10eb918e8a04c0eb949c563986fa94/Columbia_test.py)和[固定 ONNX 示例的 1 至 6 秒逐帧加权](https://github.com/huyyxy/DeepTalk-ASD/blob/f33d15e0bf2a565a82e25936dca7e67d9eaf8066/LR_ASD_ONNX/demo_onnx.py)。只在同一保留段内、同一连续可见的人脸上聚合；所有候选人可比，原声须分别胜过静音、错开半秒的声音及其他可见人脸，且同一人连续至少两个观察窗才可进入取景评估。发言证据并不等于身体可取景，更不保证达到指定面积；身体受遮挡、采样太少或没有明显优势时仍保留关系镜头。此接口不改变原画质保护上限。
+
+**低分辨率构图试看片。** 对普通预览已有可靠发言人窗口、同一人上身在该窗口有足够连续姿态依据的情况，可以在单条候选的专用预览中单独试更紧的裁框。完整视频从头播放，入口可跳到确切的成片时间；其他时间回到原有镜头，字幕仍使用整条终剪的输出时钟。页面注明实际保留的原图像素和上身框占比（不是人物分割像素面积）；放大显示不创造细节。该模式不改普通剪辑稿、不能保存或导出；没有有效且绑定当前剪序的证据不展示此版本。撤回代码批次可按提交逆序在单独分支上 revert；不删除原片或私有副档。

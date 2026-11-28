@@ -695,3 +695,32 @@ def test_preparing_same_job_alternative_keeps_primary_and_approval_separate(work
     saved=workspace.plan(pid,data['revision'],dict(save,timing_review=other['timing_review']))
     assert saved['caption_timing']['token']==other['timing_review']
     assert not any(j['kind']=='render' for j in saved['jobs'])
+
+
+def test_composition_is_an_explicit_get_only_variant_not_part_of_the_approvable_draft(workspace, project, v2_selection, monkeypatch):
+    from backend.services import composition_proof, postcut_framing
+    from backend.services.editorial_polish import reviewed_order_hash
+    jid, report, path = v2_selection
+    ch = report['chapters'][1]
+    ch['second_pass'] = dict(passed=True, version='polish_2', clean_body=True, edit_hash=reviewed_order_hash(ch['scenes']))
+    report.update(chapters=[ch], polish_version='polish_2')
+    path.write_text(json.dumps(report))
+    # This boundary test stubs only the numerical proof; the real proof's tamper,
+    # speaker match and alignment conditions have their own measurement tests.
+    monkeypatch.setattr(postcut_framing, 'apply_framing', lambda folder, data, job, chapter, draft:dict(draft))
+    src = project['id']
+    origin='http://127.0.0.1:19784'
+    with TestClient(create_caption_app(workspace),base_url=origin,client=('127.0.0.1',1234)) as client:
+        url = f'/api/projects/{src}/analysis/{jid}/candidates/{ch["id"]}/preview'
+        plain = client.get(url)
+        assert plain.status_code == 200 and 'composition' not in plain.json()
+        assert client.get(url+'?composition=true').status_code == 404
+        proof = dict(scene_id=ch['scenes'][0]['id'],start=0.,end=1.,punch=3.,focus_x=.2,focus_y=.4,
+                     crop_width=320,crop_height=180,body_share=.29)
+        monkeypatch.setattr(composition_proof, 'load_proof', lambda *args:proof)
+        comp = client.get(url+'?composition=true')
+        assert comp.status_code == 200 and comp.json()['composition'] == proof
+        assert comp.json()['draft'] == plain.json()['draft'] and comp.json()['track'] == plain.json()['track']
+        assert 'composition' not in client.get(url).json()
+        assert client.post(url+'?composition=true',headers={'origin':origin,'x-autoclip-local':'1'}).status_code == 405
+        assert not any(j['kind']=='render' for j in workspace.load(src)['jobs'])

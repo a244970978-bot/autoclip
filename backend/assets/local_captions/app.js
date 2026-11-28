@@ -122,6 +122,10 @@ function viewedDraft() { return showingPreview() ? activePreview.draft : localDr
 // Optional audition aid only: the detail page still starts at the first edit.
 function speakerMoment(preview) {
   if (!preview?.draft?.scenes || !preview.timing) return null;
+  if (preview.composition) {
+    const p=preview.composition, i=preview.draft.scenes.findIndex(s=>s.id===p.scene_id);
+    return i>=0 && Number.isFinite(preview.timing[i]) ? preview.timing[i]+p.start/(preview.draft.scenes[i].tempo||1) : null;
+  }
   for (const [i,s] of preview.draft.scenes.entries()) {
     const window=s.framing_windows?.find(w => w.kind === 'speaker' && w.punch > 1 && w.end > w.start);
     if (window && Number.isFinite(preview.timing[i])) return preview.timing[i] + window.start / (s.tempo || 1);
@@ -137,7 +141,10 @@ function updatePreviewControls() {
     jump.hidden = !isPreview || moment === null;
     if (!jump.hidden) jump.textContent = t('see_speaker_moment') + ' · ' + clockLabel(moment);
   }
-  $('exportCandidate').hidden = !activePreview;
+  $('exportCandidate').hidden = !activePreview || !!activePreview.composition;
+  const p=activePreview?.composition, notice=$('compositionNotice');
+  notice.hidden=!p || !isPreview;
+  if(!notice.hidden) notice.textContent=t('small_crop_preview')+' · '+p.crop_width+'×'+p.crop_height+' px · '+t('upper_body_box')+' ≈ '+Math.round(p.body_share*100)+'%';
   $('exportCandidate').disabled = !!previewRequest || current?.jobs.some(isActive) || startingOneClick;
   $('play').textContent = activePreview ? t(isPreview && !v.paused ? 'one_click_pause' : 'one_click_play') : t('预览');
 }
@@ -201,13 +208,18 @@ function updateTrack() {
   updatePreviewControls();
   updateCaption();
 }
+function proofAt(p, scene, at, shot) {
+  return p && scene?.id===p.scene_id && shot?.kind==='speaker' && at>=p.start && at<p.end ? p : null;
+}
 function updateFraming(v, scene, apply, editable) {
   const stage = $('stage'), picture = $('picture'), controls = $('frameControls');
   controls.hidden = !editable || !!activePreview?.director || !!detailChoice?.primary || !!activePreview?.camera_review;
   if (!v.videoWidth || !v.videoHeight || !stage.clientWidth) return;
   const fit = Math.min(stage.clientWidth/v.videoWidth, stage.clientHeight/v.videoHeight);
-  const at = v.currentTime - (scene?.start || 0);
-  const shot = apply && scene?.framing_windows?.find(w => w.start <= at && at < w.end);
+  const at = (showingPreview() && presentedTime!==null ? presentedTime : v.currentTime) - (scene?.start || 0);
+  const originalShot = apply && scene?.framing_windows?.find(w => w.start <= at && at < w.end);
+  const proof = apply && proofAt(activePreview?.composition, scene, at, originalShot);
+  const shot = proof ? {...proof,kind:'speaker'} : originalShot;
   let z = apply ? (shot?.punch ?? scene?.punch ?? 1) : 1;
   const x = shot?.focus_x ?? scene?.focus_x ?? .5, y = shot?.focus_y ?? scene?.focus_y ?? .5;
   if(apply && scene?.portrait_hold && v.currentTime-scene.start >= scene.portrait_hold) z=1;
@@ -514,7 +526,10 @@ async function loadDetail(jobId, chapterId) {
     const choices = reportChoices(analysis);
     const rank = choices.findIndex(c => c.id === chapterId);
     if (rank < 0) throw new Error('revision_conflict');
-    const preview = await api(`/api/projects/${pid}/analysis/${jobId}/candidates/${encodeURIComponent(chapterId)}/preview${params.get('director')==='1'?'?director=true':''}`, null, 'GET');
+    const comparison = params.get('composition') === '1';
+    const query = comparison ? '?composition=true' : params.get('director')==='1' ? '?director=true' : '';
+    const preview = await api(`/api/projects/${pid}/analysis/${jobId}/candidates/${encodeURIComponent(chapterId)}/preview${query}`, null, 'GET');
+    if (comparison && !preview.composition) throw new Error('revision_conflict');
     if (!keep()) return;
     if (current.revision !== revision || current.subtitle_sha256 !== subtitleHash || preview.revision !== revision
         || preview.job_id !== jobId || preview.chapter_id !== chapterId) throw new Error('revision_conflict');
@@ -793,6 +808,7 @@ function describeExport(draft, track, revision, hash) {
     + `\n\n${t('字幕压进画面')}: ${draft.subtitles}\n${draft.aspect}\nV${revision}${hash ? '\n' + hash : ''}`;
 }
 async function prepareExport(candidate) {
+  if (activePreview?.composition || params.get('composition')==='1') return; // This audition cannot silently export the regular crop.
   if (candidate && (!activePreview || previewRequest || activePreview.revision !== current.revision)) throw new Error('revision_conflict');
   if (!candidate) await savePlan();
   const draft = candidate ? activePreview.draft : localDraft;
@@ -806,7 +822,7 @@ async function prepareExport(candidate) {
 }
 async function approveExport() {
   const target = approvalTarget;
-  if (!target || target.pid !== current.id || $('approve').disabled) return;
+  if (activePreview?.composition || params.get('composition')==='1' || !target || target.pid !== current.id || $('approve').disabled) return;
   $('approve').disabled = true; $('approvalError').textContent = '';
   try {
     if (target.preview && !target.hash) {

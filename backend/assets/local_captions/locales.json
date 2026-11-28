@@ -156,7 +156,9 @@
     "cam_speaker_context": "声画支持的发言人中近景",
     "cam_group_context": "保留候选人物同框",
     "cam_keep_wide": "保留原景",
-    "see_speaker_moment": "看发言人近景"
+    "see_speaker_moment": "看发言人近景",
+    "small_crop_preview": "构图试看片：局部放大后清晰度较低，仅预览",
+    "upper_body_box": "上半身框"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -315,7 +317,9 @@
     "cam_speaker_context": "Konuşmacı kadrajı (ses ve görüntü)",
     "cam_group_context": "Grup kadrajı",
     "cam_keep_wide": "Özgün kadraj",
-    "see_speaker_moment": "Konuşmacının yakın planını izle"
+    "see_speaker_moment": "Konuşmacının yakın planını izle",
+    "small_crop_preview": "Kadraj denemesi: büyütme ayrıntıyı azaltır. Yalnızca önizleme",
+    "upper_body_box": "Üst gövde alanı"
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -474,7 +478,9 @@
     "cam_speaker_context": "音声と映像から話者に寄る",
     "cam_group_context": "複数人を収める構図",
     "cam_keep_wide": "元の構図",
-    "see_speaker_moment": "話者のアップを見る"
+    "see_speaker_moment": "話者のアップを見る",
+    "small_crop_preview": "構図確認：拡大で画質は低下します。プレビューのみ",
+    "upper_body_box": "上半身の枠"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -633,7 +639,9 @@
     "cam_speaker_context": "Sprecherausschnitt (Ton und Bild)",
     "cam_group_context": "Gruppenausschnitt",
     "cam_keep_wide": "Originalausschnitt",
-    "see_speaker_moment": "Nahaufnahme ansehen"
+    "see_speaker_moment": "Nahaufnahme ansehen",
+    "small_crop_preview": "Bildausschnitt testen: Vergrößerung wirkt weicher. Nur Vorschau",
+    "upper_body_box": "Oberkörperrahmen"
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -792,7 +800,9 @@
     "cam_speaker_context": "План говорящего по звуку и видео",
     "cam_group_context": "Групповой план",
     "cam_keep_wide": "Исходный план",
-    "see_speaker_moment": "Посмотреть крупный план"
+    "see_speaker_moment": "Посмотреть крупный план",
+    "small_crop_preview": "Пробный кадр: увеличение снижает чёткость. Только просмотр",
+    "upper_body_box": "Рамка верхней части тела"
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -951,7 +961,9 @@
     "cam_speaker_context": "Plano do falante (áudio e vídeo)",
     "cam_group_context": "Plano do grupo",
     "cam_keep_wide": "Plano original",
-    "see_speaker_moment": "Ver plano de quem fala"
+    "see_speaker_moment": "Ver plano de quem fala",
+    "small_crop_preview": "Teste de enquadramento: ampliar reduz a nitidez. Só prévia",
+    "upper_body_box": "Área do tronco"
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1110,7 +1122,9 @@
     "cam_speaker_context": "Speaker context (audio + video)",
     "cam_group_context": "Group framing",
     "cam_keep_wide": "Original framing",
-    "see_speaker_moment": "Watch speaker close-up"
+    "see_speaker_moment": "Watch speaker close-up",
+    "small_crop_preview": "Framing trial: magnification looks softer. Preview only",
+    "upper_body_box": "Upper-body box"
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -1269,7 +1283,9 @@
     "cam_speaker_context": "Plan de la personne qui parle (son et image)",
     "cam_group_context": "Plan de groupe",
     "cam_keep_wide": "Cadrage original",
-    "see_speaker_moment": "Voir le plan rapproché"
+    "see_speaker_moment": "Voir le plan rapproché",
+    "small_crop_preview": "Essai de cadrage : le zoom réduit la netteté. Aperçu uniquement",
+    "upper_body_box": "Cadre du haut du corps"
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -1428,7 +1444,9 @@
     "cam_speaker_context": "음성과 영상으로 확인한 발화자 구도",
     "cam_group_context": "여러 인물을 담은 구도",
     "cam_keep_wide": "원본 구도",
-    "see_speaker_moment": "발화자 클로즈업 보기"
+    "see_speaker_moment": "발화자 클로즈업 보기",
+    "small_crop_preview": "구도 미리보기: 확대하면 선명도가 낮아집니다. 미리보기 전용",
+    "upper_body_box": "상반신 영역"
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -1587,7 +1605,9 @@
     "cam_speaker_context": "聲畫支持的發言人中近景",
     "cam_group_context": "保留候選人物同框",
     "cam_keep_wide": "保留原景",
-    "see_speaker_moment": "看發言人近景"
+    "see_speaker_moment": "看發言人近景",
+    "small_crop_preview": "構圖試看片：局部放大後清晰度較低，僅預覽",
+    "upper_body_box": "上半身框"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -1746,7 +1766,9 @@
     "cam_speaker_context": "Khung người nói theo âm thanh và hình ảnh",
     "cam_group_context": "Khung nhóm",
     "cam_keep_wide": "Khung gốc",
-    "see_speaker_moment": "Xem cận cảnh người nói"
+    "see_speaker_moment": "Xem cận cảnh người nói",
+    "small_crop_preview": "Xem thử khung hình: phóng to sẽ mờ hơn. Chỉ xem trước",
+    "upper_body_box": "Khung thân trên"
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -1905,7 +1927,9 @@
     "cam_speaker_context": "Bingkai pembicara (suara dan gambar)",
     "cam_group_context": "Bingkai kelompok",
     "cam_keep_wide": "Bingkai asli",
-    "see_speaker_moment": "Lihat sorotan pembicara"
+    "see_speaker_moment": "Lihat sorotan pembicara",
+    "small_crop_preview": "Uji bingkai: perbesaran mengurangi ketajaman. Hanya pratinjau",
+    "upper_body_box": "Kotak tubuh atas"
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -2064,6 +2088,8 @@
     "cam_speaker_context": "Plano de quien habla (audio y vídeo)",
     "cam_group_context": "Plano de grupo",
     "cam_keep_wide": "Encuadre original",
-    "see_speaker_moment": "Ver plano de quien habla"
+    "see_speaker_moment": "Ver plano de quien habla",
+    "small_crop_preview": "Prueba de encuadre: ampliar reduce la nitidez. Solo vista previa",
+    "upper_body_box": "Marco del torso"
   }
 }

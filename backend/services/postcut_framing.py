@@ -146,7 +146,7 @@ def compose_windows(base,groups,speakers,span):
     return result if len(result)<=24 else []
 
 
-def analyze_shot(video,scene,run,source_size=None):
+def analyze_shot(video,scene,run,source_size=None,*,region_analyzer=None):
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
     import numpy as np
     a,b=scene['start'],scene['end']; span=b-a
@@ -187,7 +187,7 @@ def analyze_shot(video,scene,run,source_size=None):
             pcm=np.frombuffer(raw,'<i2').astype(np.float32)/32768.
             from backend.services.postcut_asd import active_regions
             audit={}
-            regions=active_regions(frames,faces,pcm,audit=audit)
+            regions=(region_analyzer or active_regions)(frames,faces,pcm,audit=audit)
             settings['audit']=audit
             speakers=[]
             settings['check']='compared'

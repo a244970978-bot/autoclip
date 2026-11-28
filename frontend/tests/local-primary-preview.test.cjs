@@ -120,3 +120,37 @@ test('optional speaker shortcut uses the finished cut clock and never points to 
   assert.equal(v.run('speakerMoment(activePreview)'),null);
   assert.equal(v.run('speakerMoment(null)'),null);
 });
+
+test('low-resolution composition is scoped to the same speaker window and cannot trigger export', async()=>{
+  const v=ui('/projects/test');
+  v.run(`const demo={scene_id:'x',start:2.5,end:3.5,punch:3.2,focus_x:.25,focus_y:.5,crop_width:300,crop_height:168,body_share:.29};
+    activePreview={composition:demo,timing:[0,6,12],draft:{scenes:[{id:'a'},{id:'x',tempo:1.1}]}};
+    current={id:'test',jobs:[]};
+    $('approval').showModal=()=>{throw Error('must not open');};`);
+  assert.equal(v.run("proofAt(demo,{id:'x'},2.5,{kind:'speaker'}).punch"),3.2);
+  for (const [id,at,kind] of [['x',3.5,'speaker'],['x',2.5,'group'],['y',2.5,'speaker']])
+    assert.equal(v.run(`proofAt(demo,{id:'${id}'},${at},{kind:'${kind}'})`),null);
+  assert.equal(v.run('speakerMoment(activePreview)'),6+2.5/1.1);
+  v.run('updatePreviewControls()');
+  assert.equal(v.elements.get('exportCandidate').hidden,true);
+  assert.match(v.elements.get('compositionNotice').textContent,/300×168 px/);
+  await v.run('prepareExport(true)'); await v.run('prepareExport(false)');
+  assert.equal(v.run('approvalTarget'),null);
+});
+
+test('actual picture scales only on the evidenced frames; the subtitle and viewport do not scale',()=>{
+  const v=ui('/projects/test');
+  v.run(`current={}; sceneIndex=0; sourceMode=false; rendered=false; const proof={scene_id:'cut',start:2,end:3,punch:3.2,focus_x:.17,focus_y:.39,crop_width:300,crop_height:168,body_share:.28};
+    const scene={id:'cut',start:10,end:20,punch:1.2,focus_x:.5,focus_y:.5,framing_windows:[{kind:'speaker',start:2,end:3,punch:1.65,focus_x:.16,focus_y:.42}]};
+    activePreview={composition:proof,camera_review:true,draft:{scenes:[scene]},timing:[0,10]};
+    const pic=$('picture'), vid=$('video'), stage=$('stage'), sub=$('caption');
+    pic.style={}; pic.dataset={}; sub.style={}; stage.style={}; stage.clientWidth=960;stage.clientHeight=540;
+    vid.style={};vid.videoWidth=960;vid.videoHeight=540;vid.currentTime=12.5;
+    presentedTime=11.99; updateFraming(vid,scene,true,true);`);
+  assert.equal(v.run('vid.style.transform'),'scale(1.2)');
+  v.run('presentedTime=12.04; updateFraming(vid,scene,true,true)');
+  assert.equal(v.run('vid.style.transform'),'scale(3.2)'); assert.equal(v.run('vid.style.transformOrigin'),'17% 39%');
+  assert.equal(v.run('sub.style.transform || stage.style.transform'),undefined);
+  v.run('presentedTime=13.01; updateFraming(vid,scene,true,true)');
+  assert.equal(v.run('vid.style.transform'),'scale(1.2)');
+});
