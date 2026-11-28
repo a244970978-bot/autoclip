@@ -16,6 +16,8 @@ Read [docs/TESTING_ACCEPTANCE.md](docs/TESTING_ACCEPTANCE.md) before changing co
 
 ## Local-first derivative scope (2026-11-25)
 
+- Start product/workflow discussions with the [local one-click editing brief](docs/local-first/README.md). It distinguishes the observed selection contract from the proposed default; a design decision is not evidence that the worker implements it yet. Keep the detailed privacy, testing and version requirements below.
+
 - The current selection and page contract is [whole-transcript selection](docs/local-first/WHOLE_TRANSCRIPT_SELECTION.md): read all source cue cores, synthesize an ordered full-scope brief, screen original passages with grounded evidence, rank before measuring candidate audio, review the cleaned body and separately review any moved hook. A complete, independently reviewed source-order candidate may be presented **as source order**, not mislabeled hook-first. Keep old v1 reports distinguishable. The landing page lists candidates; an individual candidate opens its own local detail URL. Never load private report text, transcripts, original frames or clips into Codex/CUA for quality inspection.
 
 - Read `docs/local-first/TECHNICAL_AUDIT_2026-11-25.md` and `GITHUB_SYNC_STATUS.md` before continuing this branch. The pinned baseline is `2f511907a72cbfbb8d86639f6441967b826acb6a`; keep upstream copyright and license notices. This is a derivative fork, not an original replacement project.

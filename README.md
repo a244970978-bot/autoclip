@@ -56,6 +56,8 @@ Open-source, local-first AI clipping for **podcasts, interviews, and gaming stre
 
 </div>
 
+> **本地一键剪片衍生版：** 从[项目总纲：这套软件该怎么剪](docs/local-first/README.md)开始。以下是上游 AutoClip 介绍，不代表本地隐私模式开启了联网功能。
+
 ---
 
 ## Overview
