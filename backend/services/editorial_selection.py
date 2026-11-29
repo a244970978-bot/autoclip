@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from backend.services.editorial_recut import SYSTEM, SPAN, _array, _object, _overlap, _refine, _rows
 from backend.services.editorial_read_cache import READING_CONTRACT
+from backend.services.editorial_request import GUIDANCE, checked_request
 from backend.services.local_captions import CaptionError
 from backend.services.local_reassembly import _span, build_candidate, windows
 
@@ -138,8 +139,9 @@ def _known_reading(prior, sections):
         return None
 
 
-def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None, *, prior_reading=None):
+def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None, *, prior_reading=None, editing_request=None):
     """Read every cue and synthesize context before selecting or measuring any audio."""
+    request = checked_request(editing_request)
     source = [c for c in cues if c['start'] >= scope[0] and c['end'] <= scope[1]]
     sections = list(windows(source))
     if not sections:
@@ -152,6 +154,10 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
         nonlocal done
         progress(done, total, stage)
         try:
+            # Only reading and synthesis may cross requests: they deliberately remain neutral.
+            if request is not None and stage not in ('read', 'synthesis'):
+                payload = {**payload, 'editing_request': request}
+                instruction += GUIDANCE
             return call(instruction, {**payload, 'stage': stage}, schema=schema, max_tokens=max_tokens)
         except CaptionError:
             raise
@@ -178,7 +184,8 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
     def report(chapters, complete, *, limited=False):
         progress(total, total, 'done')
         eligible = [c['id'] for c in chapters if c['editorial_review'] == 'passed']
-        return {'analysis_version': VERSION, 'scope': list(scope), 'window_count': count,
+        return {**({'editing_request': request} if request is not None else {}),
+                'analysis_version': VERSION, 'scope': list(scope), 'window_count': count,
                 'failed_windows': skipped, 'needs_review': True,
                 'comparison': comparison,
                 'reading': {'contract': READING_CONTRACT, 'reused': cached is not None,
@@ -263,6 +270,7 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
     pauses = sorted(measure([(c['plan']['start'], c['plan']['end']) for c in selected]))
     done += 1
     ids = {c['id']: i for i, c in enumerate(cues)}
-    chapters = [{**_refine(c, cues, ids, scope, duration, pauses, invoke, verify_body=True), 'id': f'T{i+1:02}'}
+    chapters = [{**_refine(c, cues, ids, scope, duration, pauses, invoke, verify_body=True,
+                           preserve_locked_media=request is not None), 'id': f'T{i+1:02}'}
                 for i, c in enumerate(selected)]
     return report(chapters, True, limited=len(shortlist) > len(selected))

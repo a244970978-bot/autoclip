@@ -160,7 +160,15 @@
     "small_crop_preview": "构图试看片：局部放大后清晰度较低，仅预览",
     "upper_body_box": "上半身框",
     "see_speaker_sentence": "看完整一句",
-    "speaker_pixels": "讲话人实际占画面"
+    "speaker_pixels": "讲话人实际占画面",
+    "editing_brief": "本次剪辑要求",
+    "editing_brief_hint": "选填，例如：给初学者挑一个有具体例子的完整观点",
+    "editor_only_choice": "本轮只有这一条符合首推条件，没有与其他成片横比。",
+    "editor_topic_order": "按全片选题顺序从已复核的剪辑中选出；没有完成片段间的最终比较。",
+    "opening_compared": "为什么选这个开头（已比较原开头和前置版）",
+    "opening_no_safe_move": "保留原开头：没有通过复核的前置版可比。",
+    "opening_comparison_unavailable": "保留原开头：未取得可靠的开头比较结果。",
+    "editor_no_pick": "这些片段可以预览，但没有一条通过本次首推复核。"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -323,7 +331,15 @@
     "small_crop_preview": "Kadraj denemesi: büyütme ayrıntıyı azaltır. Yalnızca önizleme",
     "upper_body_box": "Üst gövde alanı",
     "see_speaker_sentence": "Cümlenin tamamını izle",
-    "speaker_pixels": "Konuşmacının karedeki payı"
+    "speaker_pixels": "Konuşmacının karedeki payı",
+    "editing_brief": "Kurgu isteği",
+    "editing_brief_hint": "İsteğe bağlı: yeni başlayanlar için somut bir örnekle açıklanan bir fikir",
+    "editor_only_choice": "Ölçütleri yalnızca bu kurgu karşıladı; başka bir son kurguyla karşılaştırılmadı.",
+    "editor_topic_order": "İncelenen kurgular arasından videonun konu sıralamasına göre seçildi; kurgular arası son karşılaştırma tamamlanmadı.",
+    "opening_compared": "Neden bu giriş? (Özgün giriş ile öne alınan giriş karşılaştırıldı)",
+    "opening_no_safe_move": "Özgün giriş korundu: Öne alınan girişlerden hiçbiri incelemeyi geçmedi.",
+    "opening_comparison_unavailable": "Özgün giriş korundu: Giriş karşılaştırması kesin bir sonuç vermedi.",
+    "editor_no_pick": "Bu kurgular önizlenebilir ancak hiçbiri ilk öneri için yapılan incelemeyi geçmedi."
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -486,7 +502,15 @@
     "small_crop_preview": "構図確認：拡大で画質は低下します。プレビューのみ",
     "upper_body_box": "上半身の枠",
     "see_speaker_sentence": "発言を一文通して見る",
-    "speaker_pixels": "話者が画面に占める割合"
+    "speaker_pixels": "話者が画面に占める割合",
+    "editing_brief": "今回の編集リクエスト",
+    "editing_brief_hint": "任意：例「初心者にも分かる、具体例のある話を一つ」",
+    "editor_only_choice": "条件を満たしたのはこの編集だけです。他の完成候補との比較は行っていません。",
+    "editor_topic_order": "動画全体のテーマ順位に基づき、確認済みの編集から選択しました。編集同士の最終比較は完了していません。",
+    "opening_compared": "この冒頭を選んだ理由（元の冒頭と見せ場を先にした版を比較）",
+    "opening_no_safe_move": "元の冒頭を使用：比較できる審査済みの前倒し版がありません。",
+    "opening_comparison_unavailable": "元の冒頭を使用：冒頭の比較で確かな結果が得られませんでした。",
+    "editor_no_pick": "候補はプレビューできますが、今回の第一候補としての確認を通過したものはありません。"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -649,7 +673,15 @@
     "small_crop_preview": "Bildausschnitt testen: Vergrößerung wirkt weicher. Nur Vorschau",
     "upper_body_box": "Oberkörperrahmen",
     "see_speaker_sentence": "Ganzen Satz ansehen",
-    "speaker_pixels": "Bildanteil der sprechenden Person"
+    "speaker_pixels": "Bildanteil der sprechenden Person",
+    "editing_brief": "Schnittwunsch",
+    "editing_brief_hint": "Optional: ein verständlicher Gedanke für Einsteiger mit einem konkreten Beispiel",
+    "editor_only_choice": "Nur dieser Schnitt erfüllte die Kriterien; ein Vergleich mit anderen fertigen Schnitten fand nicht statt.",
+    "editor_topic_order": "Aus den geprüften Schnitten nach der Themenrangfolge des Gesamtvideos gewählt, ohne abschließenden Vergleich der Schnitte.",
+    "opening_compared": "Warum dieser Einstieg (Original und vorgezogener Einstieg verglichen)",
+    "opening_no_safe_move": "Originaleinstieg beibehalten: Keine umgestellte Version bestand die Prüfung.",
+    "opening_comparison_unavailable": "Originaleinstieg beibehalten: Der Vergleich der Einstiege war nicht eindeutig.",
+    "editor_no_pick": "Eine Vorschau ist möglich, aber kein Schnitt bestand die Prüfung für die erste Empfehlung."
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -812,7 +844,15 @@
     "small_crop_preview": "Пробный кадр: увеличение снижает чёткость. Только просмотр",
     "upper_body_box": "Рамка верхней части тела",
     "see_speaker_sentence": "Посмотреть фразу целиком",
-    "speaker_pixels": "Доля говорящего в кадре"
+    "speaker_pixels": "Доля говорящего в кадре",
+    "editing_brief": "Пожелание к монтажу",
+    "editing_brief_hint": "Необязательно: например, понятная новичку мысль с конкретным примером",
+    "editor_only_choice": "Только этот вариант прошёл отбор; сравнения с другим готовым монтажом не было.",
+    "editor_topic_order": "Выбран среди проверенных вариантов по приоритету тем всего видео. Итоговое сравнение монтажей не завершено.",
+    "opening_compared": "Почему выбрано это начало (сравнили исходное начало и вариант с перестановкой)",
+    "opening_no_safe_move": "Оставлено исходное начало: ни один вариант с перестановкой не прошёл проверку.",
+    "opening_comparison_unavailable": "Оставлено исходное начало: сравнение не дало убедительного результата.",
+    "editor_no_pick": "Эти варианты можно посмотреть, но ни один не прошёл проверку для главной рекомендации."
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -975,7 +1015,15 @@
     "small_crop_preview": "Teste de enquadramento: ampliar reduz a nitidez. Só prévia",
     "upper_body_box": "Área do tronco",
     "see_speaker_sentence": "Ver a frase completa",
-    "speaker_pixels": "Área da pessoa que fala"
+    "speaker_pixels": "Área da pessoa que fala",
+    "editing_brief": "Orientação de edição",
+    "editing_brief_hint": "Opcional: uma ideia para iniciantes com um exemplo concreto",
+    "editor_only_choice": "Apenas esta edição cumpriu os critérios; não foi comparada com outra edição final.",
+    "editor_topic_order": "Escolhida entre as edições revistas pela prioridade dos temas do vídeo. Não foi concluída uma comparação final.",
+    "opening_compared": "Por que esta abertura (comparadas a original e a reordenada)",
+    "opening_no_safe_move": "Abertura original mantida: nenhuma versão reordenada passou na revisão.",
+    "opening_comparison_unavailable": "Abertura original mantida: a comparação das aberturas não foi conclusiva.",
+    "editor_no_pick": "Estas edições têm prévia, mas nenhuma passou na revisão para a primeira recomendação."
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1138,7 +1186,15 @@
     "small_crop_preview": "Framing trial: magnification looks softer. Preview only",
     "upper_body_box": "Upper-body box",
     "see_speaker_sentence": "Watch the full sentence",
-    "speaker_pixels": "Speaker’s share of frame"
+    "speaker_pixels": "Speaker’s share of frame",
+    "editing_brief": "Editing brief",
+    "editing_brief_hint": "Optional, e.g. an idea a beginner can follow, with a concrete example",
+    "editor_only_choice": "This was the only eligible cut; it was not compared against another final cut.",
+    "editor_topic_order": "Selected among reviewed cuts in full-video topic order; no final comparison between cuts was completed.",
+    "opening_compared": "Why this opening (original and reordered versions compared)",
+    "opening_no_safe_move": "Original opening kept: no reordered version passed review for comparison.",
+    "opening_comparison_unavailable": "Original opening kept: the opening comparison was inconclusive.",
+    "editor_no_pick": "These cuts can be previewed, but none passed the review for a top recommendation."
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -1301,7 +1357,15 @@
     "small_crop_preview": "Essai de cadrage : le zoom réduit la netteté. Aperçu uniquement",
     "upper_body_box": "Cadre du haut du corps",
     "see_speaker_sentence": "Voir la phrase entière",
-    "speaker_pixels": "Part du cadre occupée par la personne"
+    "speaker_pixels": "Part du cadre occupée par la personne",
+    "editing_brief": "Consigne de montage",
+    "editing_brief_hint": "Facultatif : une idée accessible aux débutants, avec un exemple concret",
+    "editor_only_choice": "Seul ce montage était admissible ; il n’a pas été comparé à un autre montage final.",
+    "editor_topic_order": "Choisi parmi les montages vérifiés selon le classement des sujets de la vidéo ; pas de comparaison finale entre montages.",
+    "opening_compared": "Pourquoi cette ouverture (début original et passage avancé comparés)",
+    "opening_no_safe_move": "Début original conservé : aucune version réordonnée n’a passé la vérification.",
+    "opening_comparison_unavailable": "Début original conservé : la comparaison des ouvertures n’a pas été concluante.",
+    "editor_no_pick": "Ces montages peuvent être visionnés, mais aucun n’a passé la vérification pour être recommandé en premier."
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -1464,7 +1528,15 @@
     "small_crop_preview": "구도 미리보기: 확대하면 선명도가 낮아집니다. 미리보기 전용",
     "upper_body_box": "상반신 영역",
     "see_speaker_sentence": "문장 전체 보기",
-    "speaker_pixels": "화면에서 화자가 차지하는 비율"
+    "speaker_pixels": "화면에서 화자가 차지하는 비율",
+    "editing_brief": "이번 편집 요청",
+    "editing_brief_hint": "선택 사항: 초보자도 이해할 수 있는 관점 하나를 구체적인 예와 함께",
+    "editor_only_choice": "이 편집본만 기준을 통과해 다른 최종 편집본과 비교하지 않았습니다.",
+    "editor_topic_order": "전체 영상의 주제 순위에 따라 검토를 통과한 편집본 중에서 골랐습니다. 편집본 간 최종 비교는 완료되지 않았습니다.",
+    "opening_compared": "이 도입부를 고른 이유 (원래 도입부와 핵심을 앞세운 버전 비교)",
+    "opening_no_safe_move": "원래 도입부 유지: 검토를 통과한 재배치 버전이 없습니다.",
+    "opening_comparison_unavailable": "원래 도입부 유지: 도입부 비교에서 확실한 결과를 얻지 못했습니다.",
+    "editor_no_pick": "미리보기는 가능하지만 이번 첫 추천 검토를 통과한 편집본은 없습니다."
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -1627,7 +1699,15 @@
     "small_crop_preview": "構圖試看片：局部放大後清晰度較低，僅預覽",
     "upper_body_box": "上半身框",
     "see_speaker_sentence": "看完整一句",
-    "speaker_pixels": "說話者實際占畫面"
+    "speaker_pixels": "說話者實際占畫面",
+    "editing_brief": "這次的剪輯要求",
+    "editing_brief_hint": "選填，例如：為初學者挑一個有具體例子的完整觀點",
+    "editor_only_choice": "本輪只有這一條符合首推條件，未與其他成片比較。",
+    "editor_topic_order": "依全片選題順序從已複核的剪輯中選出；未完成片段之間的最終比較。",
+    "opening_compared": "為什麼選這個開頭（已比較原開頭和前置版）",
+    "opening_no_safe_move": "保留原開頭：沒有通過複核的前置版可供比較。",
+    "opening_comparison_unavailable": "保留原開頭：未取得可靠的開頭比較結果。",
+    "editor_no_pick": "這些片段可以預覽，但沒有一條通過本次首推複核。"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -1790,7 +1870,15 @@
     "small_crop_preview": "Xem thử khung hình: phóng to sẽ mờ hơn. Chỉ xem trước",
     "upper_body_box": "Khung thân trên",
     "see_speaker_sentence": "Xem trọn câu",
-    "speaker_pixels": "Tỷ lệ người nói trong khung hình"
+    "speaker_pixels": "Tỷ lệ người nói trong khung hình",
+    "editing_brief": "Yêu cầu biên tập",
+    "editing_brief_hint": "Không bắt buộc: một ý dễ hiểu cho người mới, kèm ví dụ cụ thể",
+    "editor_only_choice": "Chỉ bản dựng này đủ điều kiện; không có bản dựng cuối nào khác để so sánh.",
+    "editor_topic_order": "Chọn trong các bản đã được kiểm tra theo thứ tự ưu tiên chủ đề của toàn video; chưa hoàn tất so sánh cuối giữa các bản dựng.",
+    "opening_compared": "Lý do chọn phần mở đầu này (đã so sánh bản gốc với bản đưa ý chính lên đầu)",
+    "opening_no_safe_move": "Giữ mở đầu gốc: không có bản đổi thứ tự nào vượt qua bước kiểm tra.",
+    "opening_comparison_unavailable": "Giữ mở đầu gốc: việc so sánh hai cách mở đầu chưa cho kết quả đáng tin cậy.",
+    "editor_no_pick": "Có thể xem trước các bản dựng này, nhưng không bản nào vượt qua bước kiểm tra để được đề xuất đầu tiên."
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -1953,7 +2041,15 @@
     "small_crop_preview": "Uji bingkai: perbesaran mengurangi ketajaman. Hanya pratinjau",
     "upper_body_box": "Kotak tubuh atas",
     "see_speaker_sentence": "Lihat kalimat lengkap",
-    "speaker_pixels": "Bagian bingkai yang diisi pembicara"
+    "speaker_pixels": "Bagian bingkai yang diisi pembicara",
+    "editing_brief": "Arahan penyuntingan",
+    "editing_brief_hint": "Opsional: gagasan untuk pemula dengan contoh yang konkret",
+    "editor_only_choice": "Hanya suntingan ini yang memenuhi syarat; tidak ada perbandingan dengan suntingan akhir lain.",
+    "editor_topic_order": "Dipilih dari suntingan yang telah ditinjau berdasarkan prioritas topik seluruh video. Perbandingan akhir antarsuntingan belum tuntas.",
+    "opening_compared": "Mengapa pembuka ini dipilih (pembuka asli dan versi yang diubah urutannya dibandingkan)",
+    "opening_no_safe_move": "Pembuka asli dipertahankan: tidak ada versi dengan urutan baru yang lolos tinjauan.",
+    "opening_comparison_unavailable": "Pembuka asli dipertahankan: perbandingan pembuka tidak memberikan hasil yang meyakinkan.",
+    "editor_no_pick": "Suntingan ini dapat dipratinjau, tetapi tidak ada yang lolos tinjauan untuk rekomendasi utama."
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -2116,6 +2212,14 @@
     "small_crop_preview": "Prueba de encuadre: ampliar reduce la nitidez. Solo vista previa",
     "upper_body_box": "Marco del torso",
     "see_speaker_sentence": "Ver la frase completa",
-    "speaker_pixels": "Porcentaje del encuadre ocupado por quien habla"
+    "speaker_pixels": "Porcentaje del encuadre ocupado por quien habla",
+    "editing_brief": "Indicaciones de edición",
+    "editing_brief_hint": "Opcional: una idea para principiantes con un ejemplo concreto",
+    "editor_only_choice": "Solo este montaje cumplió los requisitos; no se comparó con otro montaje final.",
+    "editor_topic_order": "Elegido entre los montajes revisados según la prioridad de los temas del vídeo. No se completó la comparación final.",
+    "opening_compared": "Por qué este inicio (se compararon el inicio original y el reordenado)",
+    "opening_no_safe_move": "Se conserva el inicio original: ninguna versión reordenada superó la revisión.",
+    "opening_comparison_unavailable": "Se conserva el inicio original: la comparación de los inicios no fue concluyente.",
+    "editor_no_pick": "Se pueden previsualizar estos montajes, pero ninguno superó la revisión para recomendarlo primero."
   }
 }

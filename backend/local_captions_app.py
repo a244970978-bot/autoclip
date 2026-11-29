@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from backend.services.local_captions import CaptionError, CaptionWorkspace, caption_track
+from backend.services.editorial_request import MAX_LENGTH as MAX_BRIEF_LENGTH
 
 ASSETS = Path(__file__).parent / 'assets/local_captions'
 
@@ -44,6 +45,11 @@ class Approval(BaseModel):
     model_config = ConfigDict(extra='forbid')
     plan_hash: str = Field(pattern='^[a-f0-9]{64}$')
     approved: bool = False
+
+
+class EditingBrief(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    brief: str = Field(default='', strict=True, max_length=MAX_BRIEF_LENGTH)
 
 
 class AnalysisScope(BaseModel):
@@ -160,8 +166,8 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
         return {'analysis': workspace.analysis(pid, job_id)}
 
     @app.post('/api/projects/{pid}/one-click')
-    def one_click(pid: str):
-        return {'job': workspace.one_click(pid)}
+    def one_click(pid: str, body: EditingBrief | None = None):
+        return {'job': workspace.one_click(pid, brief=body.brief if body is not None else '')}
 
     @app.get('/api/projects/{pid}/analysis/{jid}/candidates/{cid}/preview')
     def candidate_preview(pid: str, jid: str, cid: str, director: bool = False, composition: bool = False, sentence: bool = False):

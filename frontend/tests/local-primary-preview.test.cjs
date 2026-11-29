@@ -165,3 +165,53 @@ test('a full verified sentence holds the same crop until the last frame, not the
   assert.equal(v.run("proofAt(p,{id:'another'},4,{kind:'group'})"),null);
   assert.equal(v.run('speakerMoment(av)'),2.12/1.1);
 });
+
+test('a current one-click recommendation accepts either reviewed opening, never a mismatched record',()=>{
+  for (const mode of ['source_order','hook_first']) {
+    const r = structuredClone(record);
+    r.editing_request = {version:1,text:'For a new listener.'};
+    r.primary_pick.basis = 'whole_transcript_editor_v2';
+    r.chapters[1].mode=mode;
+    r.chapters[1].opening_review={method:'compared',selected:mode,reason:'The question leads into the example.'};
+    const v=ui();put(v,r);
+    assert.equal(v.run('primaryPick(report)?.chapter_id'),'B');
+    assert.equal(v.run('report.chapters[1].opening_review.selected="unknown"; primaryPick(report)'),null);
+    assert.equal(v.run('report.chapters[1].opening_review.selected=report.chapters[1].mode;report.editing_request.version=2;primaryPick(report)'),null);
+  }
+});
+
+test('an explicitly invalid editing request can never downgrade to the old hook-only contract',()=>{
+  const v=ui();
+  put(v,{...record,editing_request:null});
+  assert.equal(v.run('primaryPick(report)'),null);
+});
+
+test('one-click sends exactly the entered brief and does not change the draft during status refresh',async()=>{
+  const v=ui();
+  v.run(`current={id:'synthetic',jobs:[]}; $('oneClickBrief').value='   For a new listener.   ';
+    let calls=[]; api=async(path,body)=>{calls.push({path,body}); return path.endsWith('/one-click') ? {job:{id:'this-job'}} : current;};
+    updateJobs=()=>{}; clearPreview=()=>{};drawCandidateChoices=()=>{};`);
+  await v.run('startOneClick()');
+  assert.equal(v.run('JSON.stringify(calls[0])'),JSON.stringify({path:'/api/projects/synthetic/one-click',body:{brief:'For a new listener.'}}));
+  assert.equal(v.run('requestedPick.job'),'this-job');
+  assert.equal(v.run("$('oneClickBrief').value"),'   For a new listener.   ');
+});
+
+test('detail distinguishes a real comparison from a natural-opening fallback',()=>{
+  const v=ui(); put(v,record);
+  v.run(`const cs=reportChoices(report);
+    current={id:'project',name:'synthetic',jobs:[],cues:[]};
+    cs[0].mode='source_order';
+    cs[0].opening_review={method:'compared',selected:'source_order',reason:'Opening asks the question answered by the example.'};
+    detailChoice={choice:cs[0],rank:0,legacy:false,primary:true,pick:{basis:'whole_transcript_editor_v2',final_comparison:'model'},
+      editingRequest:{version:1,text:'For a new listener.'},finalReason:'Independent advice and an actionable test.'};
+    activePreview={draft:{scenes:[]},track:{source:[],duration:9},relisten:[]};
+    drawDetail();`);
+  const lines=()=>v.elements.get('primaryBrief').children.map(n=>n.textContent);
+  assert.ok(lines().some(x=>x.includes('Opening asks the question')));
+  assert.ok(lines().some(x=>x.includes('Independent advice')));
+  assert.ok(lines().some(x=>x.includes('For a new listener.')));
+  v.run("detailChoice.choice.opening_review={method:'no_safe_move',selected:'source_order'};detailChoice.pick.final_comparison='only_eligible';drawDetail()");
+  assert.ok(lines().some(x=>x.includes('opening_no_safe_move')));
+  assert.ok(!lines().some(x=>x.includes('Independent advice') || x.includes('Opening asks the question')));
+});

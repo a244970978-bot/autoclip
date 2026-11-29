@@ -314,6 +314,12 @@ def test_one_click_does_not_analyze_if_local_asr_fails_or_is_cancelled(workspace
     assert not list(workspace.path(pid).glob('output/**/*.mp4'))
 
 
+def _legacy_one_click_job(workspace, pid):
+    # These fixtures are historical reports: preserve their real pre-brief job shape.
+    with workspace.lock:
+        return workspace._enqueue(workspace.load(pid), 'analyze', one_click=True)
+
+
 def test_one_click_candidates_are_exact_caption_bound_and_read_only(workspace, project):
     pid = project['id']
     saved = plan(workspace, project, subtitles=False)
@@ -322,9 +328,7 @@ def test_one_click_candidates_are_exact_caption_bound_and_read_only(workspace, p
     headers = {'Origin': origin, 'X-AutoClip-Local': '1'}
     with TestClient(create_caption_app(workspace), base_url=origin, client=('127.0.0.1', 1234)) as client:
         base = f'/api/projects/{pid}'
-        response = client.post(base + '/one-click', headers=headers)
-        assert response.status_code == 200, response.text
-        job = response.json()['job']
+        job = _legacy_one_click_job(workspace, pid)
         assert job['kind'] == 'analyze' and job['one_click'] is True
         chapter = {
             'id': 'T01', 'mode': 'hook_first', 'editorial_review': 'passed',
@@ -405,7 +409,7 @@ def v2_selection(workspace, project):
                             'reviewed': 2, 'eligible': 2, 'limited': False},
               'chapters': [chapter('T02', False), chapter('T01', True)]}
     workspace.profile = Path('fixture-broker')
-    job = workspace.one_click(pid)
+    job = _legacy_one_click_job(workspace, pid)
     path = workspace.path(pid) / 'metadata' / ('job-' + job['id'])
     (path / 'chapters.json').write_text(json.dumps(report))
     atomic(path / 'result.json', json.loads('{"status":"completed","seconds":1}'))

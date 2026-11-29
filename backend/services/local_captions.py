@@ -320,8 +320,10 @@ class CaptionWorkspace:
             self.idle()
             return self._enqueue(self.load(pid), kind, plan_hash=plan_hash, approved=approved, scope=scope)
 
-    def one_click(self, pid):
+    def one_click(self, pid, *, brief=''):
         """Prepare selectable previews, never a saved draft, approval or render."""
+        from backend.services.editorial_request import make_request
+        request = make_request(brief)
         with self.lock:
             if self.closing:
                 raise CaptionError('busy')
@@ -330,15 +332,19 @@ class CaptionWorkspace:
                 job = next(j for j in data['jobs'] if j['id'] == self.active['job'])
                 if job['status'] in ('queued', 'running') and not self.active['cancel'].is_set():
                     if job.get('one_click') is True:
+                        if job.get('editing_request') != request:
+                            # In-flight work is immutable. Never acknowledge an old brief as this one.
+                            raise CaptionError('busy')
                         return job
                     if job['kind'] == 'transcribe' and not data['cues']:
                         # The worker needs no new inputs. _run reloads this unconditional
                         # follow-on intent when it accepts the completed transcription.
-                        job['one_click'] = True
+                        job.update(one_click=True, editing_request=request)
                         self.put(data)
                         return job
             self.idle()
-            return self._enqueue(data, 'analyze' if data['cues'] else 'transcribe', one_click=True)
+            return self._enqueue(data, 'analyze' if data['cues'] else 'transcribe', one_click=True,
+                                 editing_request=request)
 
     def polish_latest(self, pid):
         with self.lock:
@@ -351,10 +357,10 @@ class CaptionWorkspace:
             if not initial or report.get('polish_version') not in (None, 'polish_1'):
                 raise CaptionError('revision_conflict')
             return self._enqueue(data, 'analyze', one_click=True, scope=report['scope'],
-                                 polish_input=dict(report, chapters=initial))
+                                 polish_input=dict(report, chapters=initial), editing_request=report.get('editing_request'))
 
     def _enqueue(self, data, kind, *, plan_hash=None, approved=False, scope=None,
-                 one_click=False, previous=None, polish_input=None):
+                 one_click=False, previous=None, polish_input=None, editing_request=None):
         """Queue with self.lock held. A continuation and its link are persisted together."""
         self.idle()
         pid = data['id']
@@ -380,6 +386,9 @@ class CaptionWorkspace:
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
         if one_click:
             job['one_click'] = True
+            if editing_request is not None:
+                from backend.services.editorial_request import checked_request
+                job['editing_request'] = checked_request(editing_request)
         path = self.path(pid) / 'metadata' / ('job-' + job['id'])
         path.mkdir(parents=True)
         try:
@@ -411,7 +420,8 @@ class CaptionWorkspace:
         # project's just-transcribed cues between transcription and analysis.
         self.active = None
         try:
-            self._enqueue(data, 'analyze', one_click=True, previous=job)
+            self._enqueue(data, 'analyze', one_click=True, previous=job,
+                          editing_request=job.get('editing_request'))
         except (CaptionError, OSError, RuntimeError) as error:
             if isinstance(error, CaptionError):
                 code = error.code
@@ -561,10 +571,24 @@ class CaptionWorkspace:
             return None
         if choices is None:
             choices = [c for c in report['chapters'] if cls._preview_draft(data, report, c) is not None]
+        from backend.services.editorial_finalists import live_order
+        if 'editing_request' in report:
+            request = report['editing_request']
+            if (not isinstance(request, dict) or type(request.get('version')) is not int
+                    or request['version'] != 1 or not isinstance(request.get('text'), str)):
+                return None
+            from backend.services.editorial_openings import valid_opening
+            eligible = [c for c in choices if valid_opening(c, request)]
+            if not eligible:
+                return None
+            ordered, comparison = live_order(report.get('final_review'), eligible, editing_request=request)
+            return {'final_comparison': comparison, 'chapter_id': ordered[0]['id'],
+                    'basis': 'whole_transcript_editor_v2', 'camera': 'source_frame',
+                    'eligible_edits': len(eligible), 'eligible_hooks': sum(c['mode'] == 'hook_first' for c in eligible),
+                    'compared': len(report['chapters'])}
         moved = [c for c in choices if c['mode'] == 'hook_first']
         if not moved:
             return None
-        from backend.services.editorial_finalists import live_order
         moved, final_comparison = live_order(report.get('final_review'), moved)
         return {'final_comparison': final_comparison, 'chapter_id': moved[0]['id'],
                 'basis': 'whole_transcript_hook_v1', 'camera': 'source_frame',
@@ -583,7 +607,10 @@ class CaptionWorkspace:
             report = json.loads(path.read_text())
         except (FileNotFoundError, ValueError):
             return None, None
-        if not isinstance(report, dict) or not isinstance(report.get('chapters'), list):
+        if (not isinstance(report, dict) or not isinstance(report.get('chapters'), list)
+                or report.get('editing_request') != match.get('editing_request')):
+            # Never serve an older or different brief's report as this job's recommendation.
+            # Historical jobs without the field still read their original reports.
             return None, None
         return match, {**report, 'job_id': match['id']}
 

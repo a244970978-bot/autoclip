@@ -158,6 +158,43 @@ def _order(plan, ids):
     return [i for s in plan['scenes'] for i in range(ids[s['first']], ids[s['last']] + 1)]
 
 
+def _move_locked_audio(body, cues, ids, highlight):
+    """Partition the already-reviewed source media once, then permute its pieces.
+
+    Subtitle gaps need not be quiet. Both sides of a new boundary use the same
+    instant; never apply fresh lead/tail handles to two disconnected render jobs.
+    Existing omissions / measured quiet cuts on the locked body stay untouched.
+    """
+    h, j = highlight[0], highlight[-1]
+    source = []
+    for scene in body['scenes']:
+        a, b = ids[scene['first']], ids[scene['last']]
+        begin, first = scene['start'], a
+        for i in (h, j+1):
+            if not a < i <= b:
+                continue
+            left, right = cues[i-1]['end'], cues[i]['start']
+            if left > right:
+                raise ValueError('overlapping speech at internal split')
+            # Keep a little room on the hook side if the source permits. The remaining
+            # audio belongs to the adjacent body piece; none is silently discarded.
+            split = max(left, right-.08) if i == h else min(right, left+.10)
+            split = round(split, 6)
+            if not begin < split < scene['end']:
+                raise ValueError('split outside locked media')
+            source.append(dict(scene, start=begin, end=split, first=cues[first]['id'], last=cues[i-1]['id']))
+            begin, first = split, i
+        source.append(dict(scene, start=begin, first=cues[first]['id']))
+    if len(source) > 30 or any(s['end'] - s['start'] < .11 for s in source):
+        raise ValueError('locked hook exceeds renderer boundaries')
+    hook, rest = [], []
+    for n, scene in enumerate(source):
+        is_hook = h <= ids[scene['first']] <= ids[scene['last']] <= j
+        role = 'hook' if is_hook else ('close' if n == len(source)-1 else 'body')
+        (hook if is_hook else rest).append(dict(scene, id=f'cut{n+1}', role=role))
+    return dict(body, mode='hook_first', scenes=[*hook, *rest])
+
+
 def _hook_indexes(span, topic, topic_ids, start, retained):
     h, j = _span(span, topic_ids)
     highlight = list(range(start + h, start + j + 1))
@@ -230,7 +267,7 @@ def _passes(checks):
     return checks is not None and all(checks.values())
 
 
-def _refine(candidate, cues, ids, scope, duration, pauses, invoke, *, verify_body=False):
+def _refine(candidate, cues, ids, scope, duration, pauses, invoke, *, verify_body=False, preserve_locked_media=False):
     continuous = candidate['plan']
     a, b = (ids[continuous[key]] for key in ('first', 'last'))
     topic = cues[a:b+1]
@@ -323,6 +360,8 @@ def _refine(candidate, cues, ids, scope, duration, pauses, invoke, *, verify_bod
     def checked_hook(hook):
         highlight = _hook_indexes(hook, topic, topic_ids, a, retained)
         proposed = build_candidate({**raw, 'hook': hook}, cues, [], duration, scope=scope)
+        if preserve_locked_media and proposed['mode'] == 'hook_first':
+            proposed = _move_locked_audio(trimmed_body, cues, ids, highlight)
         remaining = [i for i in body_order if i < highlight[0] or i > highlight[-1]]
         quote = NON_WORDS.sub('', ''.join(cues[i]['text'] for i in highlight)).casefold()
         rest = NON_WORDS.sub('', ''.join(cues[i]['text'] for i in remaining)).casefold()
@@ -353,7 +392,8 @@ def _refine(candidate, cues, ids, scope, duration, pauses, invoke, *, verify_bod
         warnings.append('hook_context')
 
     if attempt is not None:
-        attempt = trim(attempt)
+        if not preserve_locked_media:
+            attempt = trim(attempt)
         reorder_checks = reviewed(attempt)
         if _passes(reorder_checks):
             return finish(attempt, 'hook_accepted', reorder_checks)
@@ -376,7 +416,8 @@ def _refine(candidate, cues, ids, scope, duration, pauses, invoke, *, verify_bod
                 if isinstance(span, list) and len(span) == 2 and all(isinstance(s, str) for s in span):
                     alternative = other.get(tuple(span))
                     if alternative is not None:
-                        alternative = trim(alternative)
+                        if not preserve_locked_media:
+                            alternative = trim(alternative)
                         alt_checks = reviewed(alternative)
                         if _passes(alt_checks):
                             hook_choice, reorder_checks = 'replacement_after_review', alt_checks

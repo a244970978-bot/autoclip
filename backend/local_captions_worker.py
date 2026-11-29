@@ -75,7 +75,8 @@ def main():
             prior_reading = find_prior_reading(project, data, job['id'], task['scope'])
             with local_model(task_path.parent / 'model-runtime.log') as call:
                 chapters = task.get('polish_input') or select_edits(data['cues'], task['scope'], data['info']['duration'],
-                                        grounded_calls(call, data['cues']), measure, progress, prior_reading=prior_reading)
+                                        grounded_calls(call, data['cues']), measure, progress, prior_reading=prior_reading,
+                                        editing_request=job.get('editing_request'))
                 from backend.services.editorial_polish import polish_report
                 from backend.services.local_captions import CaptionWorkspace
                 from backend.services.primary_relisten import write_notes

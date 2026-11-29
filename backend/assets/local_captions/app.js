@@ -11,6 +11,8 @@ let chapterState = null, chapterKey = null, detailChoice = null, cuePage = 0;
 let projectLoad = 0, startingOneClick = false, oneClickResult = null, oneClickRequest = null;
 let activePreview = null, previewRequest = null, previewEnded = false, approvalTarget = null;
 const detailRenderIds = new Set();
+// Scoped to this open page: never put private requests in URLs or browser storage.
+const briefDrafts = new Map();
 const t = key => messages[language]?.[key] || messages.zh?.[key] || key;
 const time = value => Number(value).toFixed(3);
 const isActive = job => ['queued', 'running'].includes(job?.status);
@@ -41,6 +43,7 @@ async function api(path, body, method = 'POST') {
 function translate() {
   document.documentElement.lang = language;
   document.querySelectorAll('[data-t]').forEach(node => { node.textContent = t(node.dataset.t); });
+  document.querySelectorAll('[data-placeholder]').forEach(node => { node.placeholder = t(node.dataset.placeholder); });
   document.querySelectorAll('[data-label]').forEach(node => { node.setAttribute('aria-label', t(node.dataset.label)); });
 }
 function changed() { clearPreview(); dirty = true; $('status').textContent = t('有修改未保存 · 本机暂存'); current.plan_hash = null; }
@@ -60,6 +63,10 @@ async function loadProject(pid) {
   clearTimeout(pollTimer);
   const project = await api(`/api/projects/${pid}`, null, 'GET');
   if (request !== projectLoad) return;
+  if (overviewRoute && current?.id !== pid) {
+    if (current) briefDrafts.set(current.id, $('oneClickBrief').value);
+    $('oneClickBrief').value = briefDrafts.get(pid) || '';
+  }
   current = project; requestedPick = null; frameDirty = false; lexChanged = false;
   startingOneClick = false; oneClickRequest = null; oneClickResult = null; activePreview = null; previewRequest = null;
   approvalTarget = null; detailChoice = null; drawCandidateChoices();
@@ -333,10 +340,18 @@ function reportChoices(report) {
 // Never infer a first choice from list order, an old report, or an optional camera variant.
 function primaryPick(report) {
   const pick = report?.primary_pick;
-  if (!pick || pick.basis !== 'whole_transcript_hook_v1' || !['source_frame','postcut_context'].includes(pick.camera)
+  if (!pick || !['source_frame','postcut_context'].includes(pick.camera)
       || report.reading?.coverage?.complete !== true || !report.previewable?.includes(pick.chapter_id)) return null;
   const choice = report.chapters.find(c => c.id === pick.chapter_id);
-  return choice?.mode === 'hook_first' && choice.second_pass?.passed === true ? pick : null;
+  if (choice?.second_pass?.passed !== true) return null;
+  if (!Object.hasOwn(report, 'editing_request'))
+    return pick.basis === 'whole_transcript_hook_v1' && choice.mode === 'hook_first' ? pick : null;
+  if (report.editing_request?.version !== 1 || pick.basis !== 'whole_transcript_editor_v2'
+      || !['hook_first','source_order'].includes(choice.mode)) return null;
+  const review = choice.opening_review;
+  if (review?.selected !== choice.mode || !['compared','no_safe_move','comparison_unavailable'].includes(review.method)
+      || (review.method !== 'compared' && choice.mode !== 'source_order')) return null;
+  return pick;
 }
 function nextPickHref(jobId, pick) {
   if (!pick || !requestedPick || requestedPick.project !== current.id) return null;
@@ -449,8 +464,19 @@ function drawDetail() {
   if (primary) {
     $('detailIndex').textContent = t('primary_badge') + ' · ' + $('detailIndex').textContent;
     brief.append(text('strong', t('selection_heading')), text('p', choice.selection.reason));
-    const comparison = {model:'final_comparison_edits', only_eligible:'final_comparison_only'};
-    brief.append(text('p', t(comparison[pick?.final_comparison] || 'final_comparison_topic_order')));
+    const newPick = pick?.basis === 'whole_transcript_editor_v2';
+    if (newPick && detailChoice.editingRequest?.text)
+      brief.append(text('p', t('editing_brief') + ' · ' + detailChoice.editingRequest.text));
+    const comparison = {model:'final_comparison_edits', only_eligible:newPick ? 'editor_only_choice' : 'final_comparison_only'};
+    brief.append(text('p', t(comparison[pick?.final_comparison] || (newPick ? 'editor_topic_order' : 'final_comparison_topic_order'))));
+    if (newPick && pick.final_comparison === 'model' && detailChoice.finalReason)
+      brief.append(text('p', detailChoice.finalReason));
+    if (newPick && choice.opening_review?.selected === choice.mode) {
+      const {method, reason} = choice.opening_review;
+      const labels = {compared:'opening_compared', no_safe_move:'opening_no_safe_move', comparison_unavailable:'opening_comparison_unavailable'};
+      if (Object.hasOwn(labels, method))
+        brief.append(text('p', t(labels[method]) + (method === 'compared' && reason ? ' · ' + reason : '')));
+    }
     if (choice.selection.payoff) brief.append(text('p', t('selection_payoff') + ' · ' + choice.selection.payoff));
     for (const key of ['claim','support','closing']) {
       const unit = choice.selection.evidence?.[key];
@@ -550,6 +576,7 @@ async function loadDetail(jobId, chapterId) {
     const pick = primaryPick(analysis), choice = choices[rank];
     const primary = !preview.director && pick?.chapter_id === chapterId;
     detailChoice = {choice, rank, legacy: analysis.analysis_version === 'editorial_v1', primary, pick,
+      editingRequest: analysis.editing_request, finalReason: pick?.final_comparison === 'model' ? analysis.final_review?.reason : null,
       other: primary ? choices.find(c => c.id !== chapterId && c.selection?.reason) : null};
     $('detailStatus').textContent = '';
     $('detailContent').hidden = $('clipStudio').hidden = $('clipAudit').hidden = $('previewDisclaimer').hidden = false;
@@ -590,6 +617,7 @@ function updateOneClick(active) {
   if (!overviewRoute) { updatePreviewControls(); return; }
   const last = latestOneClick();
   $('oneClick').disabled = startingOneClick || !!active && (active.one_click === true || active.kind !== 'transcribe');
+  $('oneClickBrief').readOnly = $('oneClick').disabled;
   if (oneClickResult && (oneClickResult.jobId !== last?.id || last.subtitle_sha256 !== current.subtitle_sha256)) {
     oneClickResult = null; drawCandidateChoices();
   }
@@ -605,7 +633,7 @@ function updateOneClick(active) {
       else if (report.analysis_version === 'editorial_v1') status = t('legacy_notice');
       else if (report.reading?.coverage?.complete !== true) status = t('reading_incomplete_notice');
       else if (selectionUnverified(report)) status = t('selection_unverified');
-      else if (Object.hasOwn(report, 'primary_pick') && !primaryPick(report) && choices.length) status = t('no_primary_pick');
+      else if (Object.hasOwn(report, 'primary_pick') && !primaryPick(report) && choices.length) status = t(report.editing_request?.version === 1 ? 'editor_no_pick' : 'no_primary_pick');
       else status = t(choices.length ? 'one_click_ready' : 'no_usable_clips');
     } else {
       status = t('加载中');
@@ -621,7 +649,7 @@ async function startOneClick() {
   $('error').textContent = '';
   startingOneClick = true; updateOneClick(current.jobs.find(isActive));
   try {
-    const {job} = await api(`/api/projects/${pid}/one-click`);
+    const {job} = await api(`/api/projects/${pid}/one-click`, {brief:$('oneClickBrief').value.trim()});
     if (projectLoad !== load) return;
     requestedPick = job?.id ? {project:pid, job:job.id} : null;
     oneClickRequest = null; oneClickResult = null; clearPreview(); drawCandidateChoices();
@@ -880,6 +908,12 @@ async function start() {
   $('save').onclick = guarded(savePlan);
   $('play').onclick = guarded(playDraft);
   $('oneClick').onclick = guarded(startOneClick);
+  $('oneClickBrief').onkeydown = e => {
+    // Enter can also confirm a Chinese input-method candidate. Never submit that keystroke.
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault(); $('oneClick').click();
+    }
+  };
   $('previewSeek').oninput = seekPreview;
   $('speakerJump').onclick = guarded(async () => {
     const at = speakerMoment(activePreview);

@@ -31,7 +31,7 @@ def invoke(call, system, payload, schema):
         return None
 
 
-def refine_clip(c, cues, ids, quiet, call):
+def refine_clip(c, cues, ids, quiet, call, *, editing_request=None):
     evidence = c['selection']['evidence']
     protected = {i for p in evidence.values() for i in range(ids[p['first']], ids[p['last']] + 1)}
     options = {}
@@ -90,6 +90,30 @@ def refine_clip(c, cues, ids, quiet, call):
         v = invoke(call, REVIEW+'这是二检：读最终顺序。特别注意误删语气回应、主题跳转或同一句被拆断。不要从时间推断听感。',
                    payload, REVIEW_SCHEMA)
         return isinstance(v, dict) and all(v.get(k) is True for k in CHECK_KEYS)
+    if editing_request is not None:
+        from backend.services.editorial_openings import choose_opening, moved_variant, natural
+        def assess(p):
+            source = natural(p)
+            if not verify(source):
+                return None
+            try:
+                moved = moved_variant(source, p) if p.get('mode') == 'hook_first' else None
+            except ValueError:
+                moved = None  # Never throw away a verified natural edit for an unrepresentable move.
+            if moved is not None and not verify(moved):
+                moved = None
+            return choose_opening(source, moved, cues, ids, editing_request, call)
+        added = len(edited['removed_silence'])
+        edited['removed_silence'] = c['removed_silence'] + edited['removed_silence']
+        chosen = assess(edited)
+        if chosen is None and (omissions or added):
+            chosen, omissions, added = assess(c), [], 0
+        good = chosen is not None
+        if not good:
+            chosen = c
+        return dict(chosen, second_pass={'version': VERSION, 'passed': good, 'clean_body': good,
+                    'edit_hash': reviewed_order_hash(chosen['scenes']) if good else None,
+                    'filler': len(omissions), 'pause': added}, editorial_review='passed' if good else 'needs_review')
     def verify_both(p):
         # Filler/quiet edits can change the approved body. Verify that actual body
         # in source order before checking the same surviving speech with its hook moved.
@@ -136,17 +160,21 @@ def polish_report(report, cues, measure, call, frame, progress):
     eligible = [c for c in report['chapters'] if c.get('editorial_review') == 'passed']
     quiet = sorted(measure([(c['start'], c['end']) for c in eligible])) if eligible else []
     ids = {v['id']:i for i,v in enumerate(cues)}
+    from backend.services.editorial_openings import request_hash
+    req = report.get('editing_request')
+    if req is not None and not request_hash(req):
+        raise ValueError('invalid editing brief')
     revised = {}
     for n,c in enumerate(eligible):
         progress(n,len(eligible),'polish')
-        item = refine_clip(c,cues,ids,quiet,call)
+        item = refine_clip(c,cues,ids,quiet,call,editing_request=req)
         # A stable face, or current audio energy, isn't proof of the speaker.
         # No heuristically cropped shot enters this default edition.
         revised[c['id']] = item
     results = [revised.get(c['id'],c) for c in report['chapters']]
     ok = [c for c in results if c.get('second_pass',{}).get('passed') is True]
     from backend.services.editorial_finalists import rank_finalists
-    final_review = rank_finalists(results, cues, call)
+    final_review = rank_finalists(results, cues, call, editing_request=req)
     # Resolve a recommendation against the full source and subtitle revision at the read boundary.
     return dict(report, chapters=results, polish_version=VERSION, final_review=final_review, recommended=None,
                 selection=dict(report['selection'],eligible=len(ok)))
