@@ -202,11 +202,14 @@ def route(ws,pid,brief):
                     rmtree(dest,ignore_errors=True);raise
         dest_id=data['id']
         if not ws.active:
-            recent=next((j for j in reversed(data['jobs']) if j.get('one_click') and
-                        j.get('pipeline')==PIPELINE and j.get('kind')=='analyze' and j.get('status')=='completed'
-                        and j.get('editing_request')==req and j.get('workflow_lexicon')==vocabulary_key(ws.path(dest_id))
-                        and j.get('subtitle_sha256')==data.get('subtitle_sha256')),None)
-            if recent:
+            # The UI follows the latest one-click or its exact ASR→analysis handoff. Never
+            # return an older matching A hidden behind a more recent B/failed/cancelled job.
+            recent=next((j for j in reversed(data['jobs']) if j.get('one_click') is True),None)
+            if (recent and recent.get('pipeline')==PIPELINE and recent.get('hearing_model')==MODEL
+                    and recent.get('kind')=='analyze' and recent.get('status')=='completed'
+                    and not recent.get('rehear_from') and recent.get('hearing_policy')=='opening_claim_v1'
+                    and recent.get('editing_request')==req and recent.get('workflow_lexicon')==vocabulary_key(ws.path(dest_id))
+                    and recent.get('subtitle_sha256')==data.get('subtitle_sha256')):
                 base=ws.path(dest_id)/'raw'
                 if (base.is_symlink() or (base/'input.mp4').is_symlink() or (base/'input.srt').is_symlink()
                         or digest(base/'input.mp4')!=data['source_sha256']):raise CaptionError('source_changed')

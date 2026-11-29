@@ -127,3 +127,37 @@ def test_worker_actual_entry_keeps_grid_and_handoff_bound_without_a_second_full_
         assert route(workspace,data['id'],'一个观点')['project_id']==data['id'] and len(workspace.listing())==1
         assert json.loads((nextdir/'task.json').read_text())['job']['pipeline']==job['pipeline']
     finally:atomic(nextdir/'result.json',dict(status='failed',error='cancelled',seconds=0))
+
+
+def test_latest_intent_only_a_b_a_reuses_v3_transcript_but_never_returns_stale_a(workspace,project):
+    """The main page displays the latest one-click; an older A cannot stand in for a new A after B."""
+    from backend.services.integrated_v3 import route,vocabulary_key,PIPELINE,MODEL
+    from backend.services.editorial_request import make_request
+    from copy import deepcopy
+    workspace.profile='synthetic-broker';pid=project['id'];p=workspace.path(pid)
+    sub=project['subtitle_sha256'];words=deepcopy(project['cues'])
+    proof=dict(kind='transcribe',id='a'*32,status='completed',pipeline=PIPELINE,hearing_model=MODEL,grid_checksum='4'*64,
+               one_click=True,one_click_next='b'*32,subtitle_sha256=sub)
+    def analyzed(jid,brief):
+        job=dict(kind='analyze',id=jid,status='completed',one_click=True,pipeline=PIPELINE,hearing_model=MODEL,
+                 workflow_lexicon=vocabulary_key(p),hearing_policy='opening_claim_v1',subtitle_sha256=sub,editing_request=make_request(brief))
+        folder=p/'metadata'/('job-'+jid);folder.mkdir()
+        atomic(folder/'chapters.json',dict(pipeline=PIPELINE,hearing_model=MODEL,hearing_policy=job['hearing_policy'],
+               editing_request=job['editing_request'],chapters=[],reading={'coverage':{'complete':True}}))
+        return job
+    a=analyzed('b'*32,'受众甲');b=analyzed('c'*32,'受众乙')
+    project.update(transcript_model={'name':MODEL,'source_job':proof['id'],'original_subtitle':sub},jobs=[proof,a]);workspace.put(project)
+    assert route(workspace,pid,'受众甲')['job']['id']==a['id'] # An exact latest request needs no worker.
+    project['jobs'].append(b);workspace.put(project)
+    assert route(workspace,pid,'受众乙')['job']['id']==b['id']
+    latest=route(workspace,pid,'受众甲')['job']
+    try:
+        assert latest['id'] not in (a['id'],b['id']) and latest['kind']=='analyze' and latest['status'] in ('queued','running')
+        assert latest['pipeline']==PIPELINE and latest['hearing_model']==MODEL and latest['editing_request']==a['editing_request']
+        assert route(workspace,pid,'受众甲')['job']['id']==latest['id']
+        d=workspace.load(pid);assert d['cues']==words and d['revision']==project['revision']
+        assert [j['id'] for j in d['jobs'] if j['kind']=='transcribe']==[proof['id']]
+        assert len(workspace.listing())==1 and len(d['jobs'])==4
+    finally:
+        if latest['id'] not in (a['id'],b['id']):
+            atomic(p/'metadata'/('job-'+latest['id'])/'result.json',dict(status='failed',error='cancelled',seconds=0))
