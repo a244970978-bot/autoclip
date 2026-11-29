@@ -1,7 +1,6 @@
 """Local review evidence is invalidated when either on-disk asset changes, even without a UI revision."""
 import json
 import os
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +21,8 @@ def store(tmp_path):
     data={'id':pid,'revision':1,'source_sha256':src,'subtitle_sha256':sub,'jobs':[job]}
     from backend.services.caption_acoustic_revision import MODEL_REVISIONS
     r={'project':pid,'revision':1,'job':jid,'version':2,'model':'small','model_revision':MODEL_REVISIONS['small'],
-       'lexicon':signature([['AI'],{}]),'source':src,'sub':sub,'items':req['items']}
+       'lexicon':signature([['AI'],{}]),'source':src,'sub':sub,'windows':[[0.,10.],[0.,18.]],
+       'items':[dict(req['items'][0], sound_hint=None)]}
     def write(value):
         v=dict(value);v['checksum']=signature({k:x for k,x in v.items() if k!='checksum'})
         atomic(folder/'term-context.json',v);job['term_checksum']=v['checksum']
