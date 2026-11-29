@@ -342,6 +342,28 @@ function reportChoices(report) {
   const byId = new Map(report.chapters.map(choice => [choice.id, choice]));
   return report.previewable.map(id => byId.get(id)).filter(Boolean);
 }
+const hearingPolicy = 'opening_claim_v1';
+function hearingRequired(report) {
+  if (!report) return false;
+  const job = current?.jobs?.find(j => j.id === report.job_id);
+  return Object.hasOwn(report, 'hearing_policy') || (job && Object.hasOwn(job, 'hearing_policy'));
+}
+function heardInContext(report, choice) {
+  const r = choice?.preselection_review, opening = choice?.opening_review;
+  const job = current?.jobs?.find(j => j.id === report?.job_id);
+  if (report?.hearing_policy !== hearingPolicy || job?.hearing_policy !== hearingPolicy
+      || job.subtitle_sha256 !== current.subtitle_sha256 || r?.version !== 1
+      || r.passed !== true || r.context_passed !== true || r.audio?.passed !== true
+      || typeof r.reason !== 'string' || !r.reason.trim()) return false;
+  const binds = [[r.source,current.source_sha256],[r.subtitle,current.subtitle_sha256],
+    [r.edit_hash,choice.second_pass?.edit_hash],[r.request_hash,opening?.request_hash]];
+  if (!binds.every(([value,expected]) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && value === expected)) return false;
+  return ['opening','claim'].every(key => {
+    const span = r.audio.anchors?.[key];
+    return span?.passed === true && Number.isFinite(span.start) && Number.isFinite(span.end)
+      && span.start >= 0 && span.end > span.start;
+  });
+}
 // Never infer a first choice from list order, an old report, or an optional camera variant.
 function primaryPick(report) {
   const pick = report?.primary_pick;
@@ -349,9 +371,13 @@ function primaryPick(report) {
       || report.reading?.coverage?.complete !== true || !report.previewable?.includes(pick.chapter_id)) return null;
   const choice = report.chapters.find(c => c.id === pick.chapter_id);
   if (choice?.second_pass?.passed !== true) return null;
+  const hearing = hearingRequired(report);
   if (!Object.hasOwn(report, 'editing_request'))
-    return pick.basis === 'whole_transcript_hook_v1' && choice.mode === 'hook_first' ? pick : null;
-  if (report.editing_request?.version !== 1 || pick.basis !== 'whole_transcript_editor_v2'
+    return !hearing && pick.basis === 'whole_transcript_hook_v1' && choice.mode === 'hook_first' ? pick : null;
+  if (hearing && (!heardInContext(report,choice) || !Number.isInteger(pick.eligible_edits)
+      || pick.eligible_edits < 1 || pick.eligible_edits !== report.hearing_summary?.qualified
+      || pick.final_comparison !== (pick.eligible_edits === 1 ? 'only_eligible' : 'model'))) return null;
+  if (report.editing_request?.version !== 1 || pick.basis !== (hearing ? 'whole_transcript_heard_v3' : 'whole_transcript_editor_v2')
       || !['hook_first','source_order'].includes(choice.mode)) return null;
   const review = choice.opening_review;
   if (review?.selected !== choice.mode || !['compared','no_safe_move','comparison_unavailable'].includes(review.method)
@@ -422,7 +448,8 @@ function drawCandidateChoices() {
     const duration = choiceDuration(choice);
     top.append(number, text('span', `${t('source_range')} ${rangeLabel(choice)} · ${t(choice.mode === 'hook_first' ? 'hook_first' : 'source_order')}`));
     if (duration) top.append(text('span', t('preview_length') + ' · ' + duration));
-    if (choice.second_pass?.passed) top.append(text('strong', t('second_pass')));
+    if (hearingRequired(report)) top.append(text('span', t(heardInContext(report,choice) ? 'hearing_checked' : 'hearing_unverified')));
+    else if (choice.second_pass?.passed) top.append(text('strong', t('second_pass')));
     link.append(top, text('h3', choice.title));
     if (choice.selection?.reason) link.append(text('p', choice.selection.reason));
     const open = text('span', `${t('open_clip')} →`); open.className = 'clip-open';
@@ -469,7 +496,18 @@ function drawDetail() {
   if (primary) {
     $('detailIndex').textContent = t('primary_badge') + ' · ' + $('detailIndex').textContent;
     brief.append(text('strong', t('selection_heading')), text('p', choice.selection.reason));
-    const newPick = pick?.basis === 'whole_transcript_editor_v2';
+    const heard = pick?.basis === 'whole_transcript_heard_v3';
+    const newPick = heard || pick?.basis === 'whole_transcript_editor_v2';
+    if (heard) {
+      const review = choice.preselection_review;
+      brief.append(text('strong',t('hearing_checked')), text('p',review.reason), text('small',t('hearing_scope')));
+      for (const [key,label] of [['opening','hearing_opening'],['claim','evidence_claim']]) {
+        const entry=review.audio.anchors[key];
+        const link=text('a',t(label)+' · '+editRange(entry)+' ↗');
+        link.href=editorHref(current.id)+'?t='+entry.start;
+        brief.append(link);
+      }
+    }
     if (newPick && detailChoice.editingRequest?.text)
       brief.append(text('p', t('editing_brief') + ' · ' + detailChoice.editingRequest.text));
     const comparison = {model:'final_comparison_edits', only_eligible:newPick ? 'editor_only_choice' : 'final_comparison_only'};
@@ -595,7 +633,8 @@ async function loadDetail(jobId, chapterId) {
     const primary = !preview.director && pick?.chapter_id === chapterId;
     detailChoice = {choice, rank, legacy: analysis.analysis_version === 'editorial_v1', primary, pick,
       editingRequest: analysis.editing_request, finalReason: pick?.final_comparison === 'model' ? analysis.final_review?.reason : null,
-      other: primary ? choices.find(c => c.id !== chapterId && c.selection?.reason) : null};
+      other: primary ? choices.find(c => c.id !== chapterId && c.selection?.reason
+        && (!hearingRequired(analysis) || heardInContext(analysis,c))) : null};
     $('detailStatus').textContent = '';
     $('detailContent').hidden = $('clipStudio').hidden = $('clipAudit').hidden = $('previewDisclaimer').hidden = false;
     drawDetail(); showPlan(activePreview.draft);
@@ -651,6 +690,7 @@ function updateOneClick(active) {
       else if (report.analysis_version === 'editorial_v1') status = t('legacy_notice');
       else if (report.reading?.coverage?.complete !== true) status = t('reading_incomplete_notice');
       else if (selectionUnverified(report)) status = t('selection_unverified');
+      else if (hearingRequired(report) && !primaryPick(report)) status = t(report.hearing_summary?.qualified === 0 ? 'hearing_no_pick' : 'hearing_unresolved_rank');
       else if (Object.hasOwn(report, 'primary_pick') && !primaryPick(report) && choices.length) status = t(report.editing_request?.version === 1 ? 'editor_no_pick' : 'no_primary_pick');
       else status = t(choices.length ? 'one_click_ready' : 'no_usable_clips');
     } else {
@@ -761,7 +801,7 @@ async function playDraft() {
   await video.play();
 }
 function analysisProgress(progress) {
-  const phases = {polish:'second_progress',read:'analysis_read', synthesis:'analysis_synthesis', screen:'analysis_screen', compare:'analysis_compare', body_review:'analysis_body_review',
+  const phases = {hearing:'hearing_progress',hearing_context:'hearing_context_progress',polish:'second_progress',read:'analysis_read', synthesis:'analysis_synthesis', screen:'analysis_screen', compare:'analysis_compare', body_review:'analysis_body_review',
     audio:'analysis_audio', scan:'analysis_topics', topics:'analysis_topics', body:'analysis_body', hook:'analysis_hook', review:'analysis_review'};
   const phase = Object.hasOwn(phases, progress?.phase) ? phases[progress.phase] : 'analysis_running';
   const hasCount = Number.isInteger(progress?.done) && Number.isInteger(progress?.total) && progress.total > 0;

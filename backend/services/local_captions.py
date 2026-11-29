@@ -370,14 +370,14 @@ class CaptionWorkspace:
                 job = next(j for j in data['jobs'] if j['id'] == self.active['job'])
                 if job['status'] in ('queued', 'running') and not self.active['cancel'].is_set():
                     if job.get('one_click') is True:
-                        if job.get('editing_request') != request:
+                        if job.get('editing_request') != request or job.get('hearing_policy') != 'opening_claim_v1':
                             # In-flight work is immutable. Never acknowledge an old brief as this one.
                             raise CaptionError('busy')
                         return job
                     if job['kind'] == 'transcribe' and not data['cues']:
                         # The worker needs no new inputs. _run reloads this unconditional
                         # follow-on intent when it accepts the completed transcription.
-                        job.update(one_click=True, editing_request=request)
+                        job.update(one_click=True, editing_request=request, hearing_policy='opening_claim_v1')
                         self.put(data)
                         return job
             self.idle()
@@ -429,6 +429,8 @@ class CaptionWorkspace:
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
         if one_click:
             job['one_click'] = True
+            if editing_request is not None and polish_input is None:
+                job['hearing_policy'] = 'opening_claim_v1'
             if editing_request is not None:
                 from backend.services.editorial_request import checked_request
                 job['editing_request'] = checked_request(editing_request)
@@ -615,6 +617,9 @@ class CaptionWorkspace:
         if choices is None:
             choices = [c for c in report['chapters'] if cls._preview_draft(data, report, c) is not None]
         from backend.services.editorial_finalists import live_order
+        if 'hearing_policy' in report:
+            from backend.services.editorial_preselection import verified_pick
+            return verified_pick(data, report, choices)
         if 'editing_request' in report:
             request = report['editing_request']
             if (not isinstance(request, dict) or type(request.get('version')) is not int
@@ -651,7 +656,8 @@ class CaptionWorkspace:
         except (FileNotFoundError, ValueError):
             return None, None
         if (not isinstance(report, dict) or not isinstance(report.get('chapters'), list)
-                or report.get('editing_request') != match.get('editing_request')):
+                or report.get('editing_request') != match.get('editing_request')
+                or report.get('hearing_policy') != match.get('hearing_policy')):
             # Never serve an older or different brief's report as this job's recommendation.
             # Historical jobs without the field still read their original reports.
             return None, None

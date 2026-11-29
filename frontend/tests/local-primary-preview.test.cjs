@@ -228,3 +228,58 @@ test('preserve reviewed word and timing receipts for the exact candidate includi
   assert.equal(v.run('calls[0][1].timing_review'),'timed');
   assert.equal(v.run('calls[1][1].plan_hash'),'yes');
 });
+
+function auditedReport() {
+  const report = structuredClone(record), src = 'a'.repeat(64), sub = 'b'.repeat(64);
+  const edit = 'c'.repeat(64), req = 'd'.repeat(64);
+  report.editing_request = {version:1,text:'Give a new viewer a self-contained explanation.'};
+  report.job_id = 'job'; report.hearing_policy = 'opening_claim_v1';
+  report.primary_pick.basis='whole_transcript_heard_v3';
+  Object.assign(report.primary_pick,{final_comparison:'only_eligible',eligible_edits:1});
+  report.hearing_summary={attempted:2,audio_passed:1,qualified:1};
+  const c=report.chapters[1];
+  c.opening_review={method:'compared',selected:c.mode,reason:'Question connects to example.',request_hash:req};
+  c.second_pass.edit_hash=edit;
+  c.preselection_review={version:1,source:src,subtitle:sub,edit_hash:edit,request_hash:req,
+    passed:true,context_passed:true,reason:'The opening and answer use the same definition.',
+    audio:{passed:true,anchors:{opening:{passed:true,start:16,end:18},claim:{passed:true,start:19,end:21}}}};
+  return report;
+}
+function audited(view,report) {
+  put(view,report);
+  view.run(`current.source_sha256='a'.repeat(64);current.subtitle_sha256='b'.repeat(64);
+    current.jobs=[{id:'job',kind:'analyze',one_click:true,status:'completed',
+      hearing_policy:'opening_claim_v1',subtitle_sha256:current.subtitle_sha256}];drawCandidateChoices();`);
+}
+test('heard recommendation is current and has separate opening, claim and context proof',()=>{
+  const r=auditedReport(),v=ui();audited(v,r);
+  assert.equal(v.run('primaryPick(report)?.chapter_id'),'B');
+  const c='report.chapters[1]';
+  for(const change of [`${c}.preselection_review.audio.anchors.opening.passed=false`,
+    `${c}.preselection_review.audio.anchors.claim.passed=false`,`${c}.preselection_review.context_passed=false`,
+    `${c}.second_pass.edit_hash='e'.repeat(64)`,`current.subtitle_sha256='f'.repeat(64)`,
+    `${c}.opening_review.request_hash='e'.repeat(64)`,`report.hearing_policy='future'`,
+    `report.primary_pick.final_comparison='source_rank'`,`report.primary_pick.eligible_edits=2`,
+    `delete report.hearing_policy;report.primary_pick.basis='whole_transcript_editor_v2'`]){
+    const t=ui();audited(t,r);assert.equal(t.run(change+';primaryPick(report)'),null,change);
+  }
+});
+test('heard primary displays its actual context reason and lets the viewer replay both source checks',()=>{
+  const r=auditedReport(),v=ui();audited(v,r);
+  v.run(`const choice=report.chapters[1];current.cues=[];current.name='synthetic';
+    detailChoice={choice,rank:0,primary:true,pick:primaryPick(report),editingRequest:report.editing_request};
+    activePreview={draft:{scenes:[]},track:{source:[],duration:9},relisten:[]};drawDetail()`);
+  const lines=v.elements.get('primaryBrief').children;
+  assert.ok(lines.some(n=>n.textContent.includes('same definition')));
+  assert.ok(lines.some(n=>n.href?.endsWith('/editor?t=16')));
+  assert.ok(lines.some(n=>n.href?.endsWith('/editor?t=19')));
+});
+test('no audited winner is explained, not presented as ready, even when no candidate can be previewed',()=>{
+  for(const [qualified,key] of [[0,'hearing_no_pick'],[1,'hearing_unresolved_rank']]){
+    const r=auditedReport();r.primary_pick=null;r.previewable=[];
+    r.hearing_summary.qualified=qualified;
+    const v=ui();audited(v,r);
+    v.run('oneClickResult.jobId="job";updateOneClick(null)');
+    assert.equal(v.elements.get('oneClickStatus').textContent,key);
+  }
+});

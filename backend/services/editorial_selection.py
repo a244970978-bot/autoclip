@@ -139,7 +139,7 @@ def _known_reading(prior, sections):
         return None
 
 
-def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None, *, prior_reading=None, editing_request=None):
+def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None, *, prior_reading=None, editing_request=None, reserve_callback=None):
     """Read every cue and synthesize context before selecting or measuring any audio."""
     request = checked_request(editing_request)
     source = [c for c in cues if c['start'] >= scope[0] and c['end'] <= scope[1]]
@@ -265,12 +265,19 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
             shortlist.append(candidate)
     if not shortlist:
         return report([], True)
-    selected = shortlist[:MAX_REVIEW]
-    progress(done, total, 'audio')
-    pauses = sorted(measure([(c['plan']['start'], c['plan']['end']) for c in selected]))
-    done += 1
-    ids = {c['id']: i for i, c in enumerate(cues)}
-    chapters = [{**_refine(c, cues, ids, scope, duration, pauses, invoke, verify_body=True,
-                           preserve_locked_media=request is not None), 'id': f'T{i+1:02}'}
-                for i, c in enumerate(selected)]
-    return report(chapters, True, limited=len(shortlist) > len(selected))
+    def refine_batch(begin):
+        nonlocal done
+        selected = shortlist[begin:begin + MAX_REVIEW]
+        progress(done, total, 'audio')
+        pauses = sorted(measure([(c['plan']['start'], c['plan']['end']) for c in selected]))
+        done += 1
+        ids = {c['id']: i for i, c in enumerate(cues)}
+        chapters = [{**_refine(c, cues, ids, scope, duration, pauses, invoke, verify_body=True,
+                               preserve_locked_media=request is not None), 'id': f'T{i+1:02}'}
+                    for i, c in enumerate(selected, begin)]
+        return report(chapters, True, limited=len(shortlist) > begin + len(selected))
+
+    if len(shortlist) > MAX_REVIEW and reserve_callback is not None:
+        # Only run if none of the first batch passes both original-audio and context review.
+        reserve_callback(lambda: refine_batch(MAX_REVIEW))
+    return refine_batch(0)

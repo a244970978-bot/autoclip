@@ -156,7 +156,7 @@ def portrait(video, s, run):
         return {}
 
 
-def polish_report(report, cues, measure, call, frame, progress):
+def polish_report(report, cues, measure, call, frame, progress, *, hearing_data=None, auditor=None):
     eligible = [c for c in report['chapters'] if c.get('editorial_review') == 'passed']
     quiet = sorted(measure([(c['start'], c['end']) for c in eligible])) if eligible else []
     ids = {v['id']:i for i,v in enumerate(cues)}
@@ -174,6 +174,10 @@ def polish_report(report, cues, measure, call, frame, progress):
     results = [revised.get(c['id'],c) for c in report['chapters']]
     ok = [c for c in results if c.get('second_pass',{}).get('passed') is True]
     from backend.services.editorial_finalists import rank_finalists
+    if hearing_data is not None or auditor is not None:
+        from backend.services.editorial_preselection import finish_preselection
+        return finish_preselection(dict(report, chapters=results, polish_version=VERSION, recommended=None),
+                                   hearing_data, auditor, call, progress)
     final_review = rank_finalists(results, cues, call, editing_request=req)
     # Resolve a recommendation against the full source and subtitle revision at the read boundary.
     return dict(report, chapters=results, polish_version=VERSION, final_review=final_review, recommended=None,

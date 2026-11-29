@@ -173,7 +173,15 @@
     "term_applied": "已修正字幕处数：",
     "term_none": "未发现可稳妥修正的词，不代表其它字幕都正确。",
     "term_unavailable": "术语校听未完成，保留原字幕。",
-    "term_cut_changed": "改变剪序或速度将取消本版校词。保存新剪序并重新核对字幕？"
+    "term_cut_changed": "改变剪序或速度将取消本版校词。保存新剪序并重新核对字幕？",
+    "hearing_checked": "已核对开头、观点和语境",
+    "hearing_unverified": "仅供回看：首推依据未核实",
+    "hearing_scope": "复听针对关键原话，不代表每个字幕都准确。点时间可听原片。",
+    "hearing_opening": "开头原声",
+    "hearing_no_pick": "没有可推荐的一条：尚无候选同时通过开头、核心观点的原声核对和上下文复核。",
+    "hearing_unresolved_rank": "暂不推荐：本次没有可核验的最终选择。",
+    "hearing_progress": "正在回听候选的开头和核心观点",
+    "hearing_context_progress": "正在核对原声与前后文的意思"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -349,7 +357,15 @@
     "term_applied": "Altyazı düzeltmeleri:",
     "term_none": "Güvenilir düzeltme bulunamadı; başka hatalar olabilir.",
     "term_unavailable": "Denetim yapılamadı; özgün altyazılar korundu.",
-    "term_cut_changed": "Kesitleri veya hızı değiştirmek düzeltmeleri sıfırlar. Kaydedip altyazıları yeniden denetlemek istiyor musunuz?"
+    "term_cut_changed": "Kesitleri veya hızı değiştirmek düzeltmeleri sıfırlar. Kaydedip altyazıları yeniden denetlemek istiyor musunuz?",
+    "hearing_checked": "Giriş, ana fikir ve bağlam doğrulandı",
+    "hearing_unverified": "Yalnızca önizleme: öneri doğrulanmadı",
+    "hearing_scope": "Her altyazı değil, temel ifadeler kontrol edildi. Özgün sesi dinlemek için zamana dokunun.",
+    "hearing_opening": "Girişin özgün sesi",
+    "hearing_no_pick": "Öneri yok: Hiçbir aday hem giriş ve ana fikrin ses kontrolünü hem de bağlam kontrolünü geçmedi.",
+    "hearing_unresolved_rank": "Öneri yok: Son seçim doğrulanamadı.",
+    "hearing_progress": "Adayların girişleri ve ana fikirleri dinleniyor",
+    "hearing_context_progress": "Sözler bağlam içinde kontrol ediliyor"
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -525,7 +541,15 @@
     "term_applied": "字幕の修正箇所：",
     "term_none": "確実に直せる用語はありません。他の誤りがないとは限りません。",
     "term_unavailable": "用語を確認できないため、元の字幕を保持します。",
-    "term_cut_changed": "カットや速度を変えると、この修正は解除されます。保存して字幕を再確認しますか？"
+    "term_cut_changed": "カットや速度を変えると、この修正は解除されます。保存して字幕を再確認しますか？",
+    "hearing_checked": "冒頭・要点・文脈を確認済み",
+    "hearing_unverified": "試聴のみ：推薦の根拠は未確認",
+    "hearing_scope": "確認したのは重要な発言であり、字幕全体の正確さを保証するものではありません。時刻を選ぶと元の音声を聴けます。",
+    "hearing_opening": "冒頭の元音声",
+    "hearing_no_pick": "推薦はありません。冒頭・要点の音声照合と文脈の確認を両方通過した候補はありません。",
+    "hearing_unresolved_rank": "推薦はありません。最終候補の根拠を確認できませんでした。",
+    "hearing_progress": "候補の冒頭と要点を聴き直しています",
+    "hearing_context_progress": "発言と前後の文脈を照合しています"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -701,7 +725,15 @@
     "term_applied": "Korrigierte Untertitelstellen:",
     "term_none": "Keine gesicherten Korrekturen. Weitere Fehler sind möglich.",
     "term_unavailable": "Prüfung nicht verfügbar; die ursprünglichen Untertitel bleiben erhalten.",
-    "term_cut_changed": "Schnitt- oder Tempoänderungen setzen diese Korrekturen zurück. Speichern und Untertitel erneut prüfen?"
+    "term_cut_changed": "Schnitt- oder Tempoänderungen setzen diese Korrekturen zurück. Speichern und Untertitel erneut prüfen?",
+    "hearing_checked": "Einstieg, Kernaussage und Kontext geprüft",
+    "hearing_unverified": "Nur Vorschau: Empfehlung nicht bestätigt",
+    "hearing_scope": "Geprüft wurden die Schlüsselstellen, nicht alle Untertitel. Über die Zeitangabe lässt sich der Originalton anhören.",
+    "hearing_opening": "Originalton des Einstiegs",
+    "hearing_no_pick": "Keine Empfehlung: Kein Clip hat die Tonprüfung für Einstieg und Kernaussage sowie die Kontextprüfung bestanden.",
+    "hearing_unresolved_rank": "Keine Empfehlung: Die endgültige Auswahl ließ sich nicht bestätigen.",
+    "hearing_progress": "Einstiege und Kernaussagen werden abgehört",
+    "hearing_context_progress": "Aussagen werden im Kontext geprüft"
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -877,7 +909,15 @@
     "term_applied": "Исправления в субтитрах:",
     "term_none": "Надёжных исправлений нет; другие ошибки возможны.",
     "term_unavailable": "Проверка недоступна; исходные субтитры сохранены.",
-    "term_cut_changed": "Смена монтажа или скорости сбросит исправления. Сохранить и проверить субтитры заново?"
+    "term_cut_changed": "Смена монтажа или скорости сбросит исправления. Сохранить и проверить субтитры заново?",
+    "hearing_checked": "Начало, главная мысль и контекст проверены",
+    "hearing_unverified": "Только просмотр: рекомендация не подтверждена",
+    "hearing_scope": "Проверены ключевые реплики, а не все субтитры. Нажмите на отметку времени, чтобы услышать оригинал.",
+    "hearing_opening": "Звук начала",
+    "hearing_no_pick": "Нет рекомендации: ни один фрагмент не прошёл одновременно сверку начала и главной мысли с аудио и проверку контекста.",
+    "hearing_unresolved_rank": "Нет рекомендации: окончательный выбор не удалось подтвердить.",
+    "hearing_progress": "Прослушиваются начало и главная мысль каждого фрагмента",
+    "hearing_context_progress": "Проверяется смысл реплик в контексте"
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -1053,7 +1093,15 @@
     "term_applied": "Correções nas legendas:",
     "term_none": "Nenhuma correção segura; outros erros podem permanecer.",
     "term_unavailable": "Revisão indisponível; as legendas originais foram mantidas.",
-    "term_cut_changed": "Mudar os cortes ou a velocidade descarta estas correções. Salvar e revisar as legendas novamente?"
+    "term_cut_changed": "Mudar os cortes ou a velocidade descarta estas correções. Salvar e revisar as legendas novamente?",
+    "hearing_checked": "Abertura, ideia central e contexto verificados",
+    "hearing_unverified": "Somente prévia: recomendação não verificada",
+    "hearing_scope": "A verificação cobre os trechos-chave, não todas as legendas. Selecione um horário para ouvir o original.",
+    "hearing_opening": "Áudio da abertura",
+    "hearing_no_pick": "Sem recomendação: nenhum trecho passou tanto pela verificação do áudio da abertura e da ideia central quanto pela do contexto.",
+    "hearing_unresolved_rank": "Sem recomendação: não foi possível confirmar a escolha final.",
+    "hearing_progress": "Ouvindo as aberturas e as ideias centrais",
+    "hearing_context_progress": "Conferindo a fala no contexto"
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1229,7 +1277,15 @@
     "term_applied": "Caption corrections:",
     "term_none": "No supported corrections; other errors may remain.",
     "term_unavailable": "Terminology review unavailable; original captions retained.",
-    "term_cut_changed": "Changing cuts or speed resets these corrections. Save the edit and review captions again?"
+    "term_cut_changed": "Changing cuts or speed resets these corrections. Save the edit and review captions again?",
+    "hearing_checked": "Opening, claim and context checked",
+    "hearing_unverified": "Preview only: recommendation not verified",
+    "hearing_scope": "The check covers key speech, not every caption. Select a time to hear the source.",
+    "hearing_opening": "Opening audio",
+    "hearing_no_pick": "No recommendation: no candidate passed both the opening/claim audio check and the context review.",
+    "hearing_unresolved_rank": "No recommendation: a final choice could not be verified.",
+    "hearing_progress": "Listening to candidate openings and claims",
+    "hearing_context_progress": "Checking the speech in context"
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -1405,7 +1461,15 @@
     "term_applied": "Corrections des sous-titres :",
     "term_none": "Aucune correction assez sûre. Des erreurs peuvent subsister.",
     "term_unavailable": "Vérification indisponible ; les sous-titres initiaux sont conservés.",
-    "term_cut_changed": "Changer le montage ou la vitesse annule ces corrections. Enregistrer et revérifier les sous-titres ?"
+    "term_cut_changed": "Changer le montage ou la vitesse annule ces corrections. Enregistrer et revérifier les sous-titres ?",
+    "hearing_checked": "Introduction, idée principale et contexte vérifiés",
+    "hearing_unverified": "Aperçu seulement : recommandation non vérifiée",
+    "hearing_scope": "La vérification porte sur les passages clés, pas sur tous les sous-titres. Sélectionnez un horaire pour écouter l’original.",
+    "hearing_opening": "Audio de l’introduction",
+    "hearing_no_pick": "Aucune recommandation : aucun extrait n’a passé à la fois la vérification audio de l’introduction et de l’idée principale, et celle du contexte.",
+    "hearing_unresolved_rank": "Aucune recommandation : le choix final n’a pas pu être vérifié.",
+    "hearing_progress": "Écoute des introductions et des idées principales",
+    "hearing_context_progress": "Vérification des propos dans leur contexte"
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -1581,7 +1645,15 @@
     "term_applied": "자막 수정 수:",
     "term_none": "확실한 수정 사항이 없습니다. 다른 오류가 남아 있을 수 있습니다.",
     "term_unavailable": "용어를 확인하지 못해 원래 자막을 유지합니다.",
-    "term_cut_changed": "편집 구간이나 속도를 바꾸면 수정 사항이 초기화됩니다. 저장하고 자막을 다시 확인할까요?"
+    "term_cut_changed": "편집 구간이나 속도를 바꾸면 수정 사항이 초기화됩니다. 저장하고 자막을 다시 확인할까요?",
+    "hearing_checked": "도입부·핵심 주장·맥락 확인됨",
+    "hearing_unverified": "미리 보기만 가능: 추천 근거 미확인",
+    "hearing_scope": "핵심 발언을 확인한 것으로, 모든 자막의 정확성을 보장하지 않습니다. 시간을 누르면 원음을 들을 수 있습니다.",
+    "hearing_opening": "도입부 원음",
+    "hearing_no_pick": "추천 없음: 도입부와 핵심 주장의 원음 대조 및 맥락 검토를 모두 통과한 후보가 없습니다.",
+    "hearing_unresolved_rank": "추천 없음: 최종 선택을 확인할 수 없습니다.",
+    "hearing_progress": "후보의 도입부와 핵심 주장을 다시 듣는 중",
+    "hearing_context_progress": "발언의 앞뒤 맥락을 확인하는 중"
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -1757,7 +1829,15 @@
     "term_applied": "已修正字幕處數：",
     "term_none": "未發現可穩妥修正的詞，不代表其他字幕都正確。",
     "term_unavailable": "術語校聽未完成，保留原字幕。",
-    "term_cut_changed": "變更剪序或速度將取消本版校詞。儲存新剪序並重新核對字幕？"
+    "term_cut_changed": "變更剪序或速度將取消本版校詞。儲存新剪序並重新核對字幕？",
+    "hearing_checked": "已核對開頭、觀點和語境",
+    "hearing_unverified": "僅供回看：推薦依據尚未核實",
+    "hearing_scope": "複聽只針對關鍵原話，不代表每句字幕都正確。點選時間可聽原片。",
+    "hearing_opening": "開頭原音",
+    "hearing_no_pick": "暫無推薦：還沒有片段同時通過開頭、核心觀點的原音核對和前後文複核。",
+    "hearing_unresolved_rank": "暫不推薦：本次沒有可核實的最終選擇。",
+    "hearing_progress": "正在複聽候選片段的開頭與核心觀點",
+    "hearing_context_progress": "正在核對原音與前後文的意思"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -1933,7 +2013,15 @@
     "term_applied": "Số chỗ đã sửa trong phụ đề:",
     "term_none": "Không có chỉnh sửa đủ tin cậy; vẫn có thể còn lỗi.",
     "term_unavailable": "Chưa kiểm tra được thuật ngữ; giữ nguyên phụ đề gốc.",
-    "term_cut_changed": "Đổi đoạn cắt hoặc tốc độ sẽ bỏ các chỉnh sửa này. Lưu và kiểm tra lại phụ đề?"
+    "term_cut_changed": "Đổi đoạn cắt hoặc tốc độ sẽ bỏ các chỉnh sửa này. Lưu và kiểm tra lại phụ đề?",
+    "hearing_checked": "Đã kiểm tra câu mở đầu, luận điểm và ngữ cảnh",
+    "hearing_unverified": "Chỉ xem trước: đề xuất chưa được xác minh",
+    "hearing_scope": "Chỉ kiểm tra lời nói chính, không phải tất cả phụ đề. Chọn mốc thời gian để nghe bản gốc.",
+    "hearing_opening": "Âm thanh mở đầu",
+    "hearing_no_pick": "Chưa có đề xuất: không có đoạn nào vượt qua cả bước đối chiếu âm thanh của câu mở đầu, luận điểm và bước kiểm tra ngữ cảnh.",
+    "hearing_unresolved_rank": "Chưa có đề xuất: không thể xác minh lựa chọn cuối cùng.",
+    "hearing_progress": "Đang nghe lại phần mở đầu và luận điểm của các đoạn",
+    "hearing_context_progress": "Đang kiểm tra lời nói trong ngữ cảnh"
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -2109,7 +2197,15 @@
     "term_applied": "Koreksi takarir:",
     "term_none": "Tidak ada koreksi yang cukup meyakinkan; kesalahan lain mungkin masih ada.",
     "term_unavailable": "Pemeriksaan tidak tersedia; takarir asli dipertahankan.",
-    "term_cut_changed": "Mengubah potongan atau kecepatan akan menghapus koreksi ini. Simpan dan periksa kembali takarir?"
+    "term_cut_changed": "Mengubah potongan atau kecepatan akan menghapus koreksi ini. Simpan dan periksa kembali takarir?",
+    "hearing_checked": "Pembuka, gagasan utama, dan konteks diperiksa",
+    "hearing_unverified": "Hanya pratinjau: rekomendasi belum terverifikasi",
+    "hearing_scope": "Pemeriksaan mencakup ucapan kunci, bukan semua takarir. Pilih waktu untuk mendengarkan sumbernya.",
+    "hearing_opening": "Audio pembuka",
+    "hearing_no_pick": "Tidak ada rekomendasi: belum ada cuplikan yang lolos pemeriksaan audio pembuka dan gagasan utama sekaligus pemeriksaan konteks.",
+    "hearing_unresolved_rank": "Tidak ada rekomendasi: pilihan akhir tidak dapat diverifikasi.",
+    "hearing_progress": "Mendengarkan pembuka dan gagasan utama setiap kandidat",
+    "hearing_context_progress": "Memeriksa ucapan dalam konteks"
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -2285,6 +2381,14 @@
     "term_applied": "Correcciones de subtítulos:",
     "term_none": "Ninguna corrección segura; aún puede haber errores.",
     "term_unavailable": "Revisión no disponible; se mantienen los subtítulos originales.",
-    "term_cut_changed": "Cambiar los cortes o la velocidad descarta estas correcciones. ¿Guardar y volver a revisar los subtítulos?"
+    "term_cut_changed": "Cambiar los cortes o la velocidad descarta estas correcciones. ¿Guardar y volver a revisar los subtítulos?",
+    "hearing_checked": "Inicio, idea principal y contexto verificados",
+    "hearing_unverified": "Solo vista previa: recomendación sin verificar",
+    "hearing_scope": "Se comprobaron los pasajes clave, no todos los subtítulos. Selecciona un tiempo para oír el original.",
+    "hearing_opening": "Audio del inicio",
+    "hearing_no_pick": "Sin recomendación: ningún fragmento pasó tanto la comprobación del audio del inicio y de la idea principal como la del contexto.",
+    "hearing_unresolved_rank": "Sin recomendación: no se pudo verificar la selección final.",
+    "hearing_progress": "Escuchando los inicios y las ideas principales",
+    "hearing_context_progress": "Comprobando las palabras en su contexto"
   }
 }

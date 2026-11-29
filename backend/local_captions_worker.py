@@ -72,19 +72,40 @@ def main():
             def measure(ranges):
                 with project_cancellation.bind(data['id']):
                     return measure_candidate_pauses(video, ranges, project_cancellation.run)
-            prior_reading = find_prior_reading(project, data, job['id'], task['scope'])
+            require_hearing = job.get('hearing_policy') == 'opening_claim_v1'
+            if 'hearing_policy' in job and not require_hearing:
+                raise CaptionError('revision_conflict')
+            # New one-click jobs read the current corrected words afresh. Historical manual analysis
+            # may still reuse neutral readings when the private cache verifies exact source and revision.
+            prior_reading = None if require_hearing else find_prior_reading(project, data, job['id'], task['scope'])
             with local_model(task_path.parent / 'model-runtime.log') as call:
+                reserve = []
                 chapters = task.get('polish_input') or select_edits(data['cues'], task['scope'], data['info']['duration'],
                                         grounded_calls(call, data['cues']), measure, progress, prior_reading=prior_reading,
-                                        editing_request=job.get('editing_request'))
+                                        editing_request=job.get('editing_request'),
+                                        reserve_callback=reserve.append if require_hearing else None)
                 from backend.services.editorial_polish import polish_report
                 from backend.services.local_captions import CaptionWorkspace
                 from backend.services.primary_relisten import write_notes
                 with project_cancellation.bind(data['id']):
                     # A visible face is not evidence of a speaker. The ordinary
                     # one-click path has no portrait or director-variant side effects.
-                    chapters = polish_report(chapters, data['cues'], measure, call,
-                                             lambda _span: {}, progress)
+                    options = {}
+                    if require_hearing:
+                        from backend.services.editorial_hearing import make_auditor
+                        # A private checkpoint is bound to this job, source, subtitle and brief.
+                        # This is not a final report; no completed pick is visible until all checks finish.
+                        atomic(task_path.parent/'preselection-input.json', {'version':1, 'job':job['id'],
+                               'source':data['source_sha256'], 'subtitle':data['subtitle_sha256'],
+                               'request':job['editing_request'], 'report':chapters})
+                        options = {'hearing_data':data, 'auditor':make_auditor(video,data,project_cancellation.run)}
+                    def polish(batch):
+                        return polish_report(batch, data['cues'], measure, call, lambda _span: {}, progress, **options)
+                    if require_hearing:
+                        from backend.services.editorial_review_batches import review_batches
+                        chapters = review_batches(chapters, reserve, polish)
+                    else:
+                        chapters = polish(chapters)
                     pick = CaptionWorkspace.primary_pick(data, chapters)
                     if pick:
                         winner = next(c for c in chapters['chapters'] if c['id'] == pick['chapter_id'])

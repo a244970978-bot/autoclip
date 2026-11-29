@@ -103,4 +103,6 @@ def test_old_or_different_report_cannot_answer_current_request(workspace, projec
     atomic(folder / 'chapters.json', report)
     assert workspace.analysis(pid, job['id']) is None
     atomic(folder / 'chapters.json', dict(report, editing_request=job['editing_request']))
+    assert workspace.analysis(pid, job['id']) is None  # Old text-only job must not impersonate the newer policy.
+    atomic(folder / 'chapters.json', dict(report, editing_request=job['editing_request'],hearing_policy=job['hearing_policy']))
     assert workspace.analysis(pid, job['id'])['editing_request'] == job['editing_request']
