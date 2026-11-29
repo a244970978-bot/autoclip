@@ -59,3 +59,42 @@ def test_stamp_never_follows_substituted_symlink_or_unexpected_file_type(store):
     with pytest.raises(CaptionError):capture(p)
     file.unlink();file.mkdir()
     with pytest.raises(CaptionError):capture(p)
+
+
+@pytest.mark.parametrize('replace_during_read', [False, True])
+def test_worker_only_publishes_when_both_ends_belong_to_the_same_files(store, replace_during_read):
+    """Run the actual worker entry, stubbing just its local model with a synthetic read."""
+    import subprocess
+    import sys
+    from backend.services.term_source_stamp import capture
+    p,r,_,_=store
+    job={'id':r['job'],'kind':'term_context'}
+    data={'id':r['project'],'source_sha256':r['source'],'subtitle_sha256':r['sub']}
+    folder=p/'metadata'/('job-'+r['job']); request=folder/'task.json'
+    atomic(request,dict(project=data,job=job))
+    runner="""
+import os
+from backend.services import term_context_task
+from backend.local_captions_worker import main
+def fixture_read(p, data, job, run, **kwargs):
+    if os.environ['STAMP_TEST_SWAP']=='yes':
+        src=p/'raw/input.mp4'
+        same=src.with_name('byte-identical.mp4')
+        same.write_bytes(src.read_bytes())
+        same.replace(src)
+    return {'fixture':True,'checksum':'not-the-final-receipt'}
+term_context_task.build=fixture_read
+raise SystemExit(main())
+"""
+    process=subprocess.run([sys.executable,'-B','-c',runner,str(request),str(os.getpid())],
+                           env={**os.environ,'AUTOCLIP_DATA_DIR':str(p.parent.parent),
+                                'STAMP_TEST_SWAP':'yes' if replace_during_read else 'no'},
+                           capture_output=True,timeout=20)
+    result=json.loads((folder/'result.json').read_text()); receipt=folder/'term-context.json'
+    if replace_during_read:
+        assert process.returncode==1 and result['error']=='source_changed' and not receipt.exists()
+    else:
+        assert process.returncode==0 and result['status']=='completed'
+        sealed=json.loads(receipt.read_text())
+        assert sealed['source_stamp']==capture(p)
+        assert result['term_checksum']==sealed.pop('checksum')==signature(sealed)
