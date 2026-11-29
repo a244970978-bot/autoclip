@@ -597,3 +597,55 @@ test('an overview run link accepts exactly its V3 execution or its V3 analysis h
  assert.ok(v.run("q('project='+p+'&run='+j+'&run='+a).invalid && q('project=x&run='+j).invalid"));
  assert.equal(v.run("transcriptionProgress({done:4,total:33})"),'one_click_asr · 4/33');assert.equal(v.run("transcriptionProgress({done:0,total:0})"),'one_click_asr');
 });
+
+test('candidate feedback links select this exact version; invalid or mixed mode never falls back to original',async()=>{
+  const p='a'.repeat(32),j='b'.repeat(32),f='c'.repeat(32);
+  function fixture(query,reply){
+    const v=ui('/projects/'+p+'/clips/'+j+'/T02');
+    v.run(`const p='${p}',j='${j}',f='${f}', calls=[];
+      current={id:p,revision:3,subtitle_sha256:'sub',jobs:[]};for(const [k,v] of new URLSearchParams('${query}'))params.append(k,v);
+      updatePreviewControls=()=>{};drawDetail=()=>{};showPlan=()=>{};
+      reportChoices=()=>[{id:'T02',mode:'source_order'}];primaryPick=()=>null;
+      api=async(path,body,method)=>{calls.push(path);if(method!=='GET')throw Error('unexpected write');
+        if(path.includes('analysis?'))return {analysis:{job_id:j,previewable:['T02']}};
+        return {revision:3,job_id:j,chapter_id:'T02',feedback:{id:'${reply}'},draft:{scenes:[{}]},track:{scene_offsets:[0,2],output:[]}};};
+    `);return v;
+  }
+  const v=fixture('board=1&feedback='+f,f);
+  await v.run("loadDetail(j,'T02')");
+  assert.equal(v.run('activePreview.feedback.id'),f);
+  assert.equal(v.run('calls[1]'),'/api/projects/'+p+'/analysis/'+j+'/candidates/T02/feedback/'+f+'/preview');
+  for(const [q,reply] of [['feedback=bad',f],['feedback='+f+'&sentence=1',f],['feedback='+f+'&feedback='+f,f],['feedback='+f,'other']]){
+    const bad=fixture(q,reply);await assert.rejects(bad.run("loadDetail(j,'T02')"),/revision_conflict/);
+    assert.equal(bad.run("calls.some(p=>p.endsWith('/T02/preview'))||!!activePreview"),false);
+  }
+});
+
+test('candidate feedback export is gated, adopts the viewed alternative not its parent, and binds both caption receipts',async()=>{
+  const v=ui('/projects/test');
+  v.run(`const child={revision:4,feedback:{id:'child'},timing_review:'child:clock',term_review:'child:terms',
+      draft:{scenes:[{id:'new',start:0,end:4,tempo:1.08}],aspect:'original'},track:{source:[],output:[],duration:3.7}};
+    current={id:'p',revision:4,plan_hash:'parent-hash'};activePreview=child;
+    localDraft={scenes:[{id:'parent',start:0,end:4}]};const calls=[];
+    api=async(p,b)=>{calls.push([p,b]);return p.endsWith('/plan')?{plan_hash:'new-hash',revision:5}:{}};
+    $('approval').showModal=()=>{};$('approval').close=()=>{};describeExport=()=>'review';resetDraftFields=()=>{};updateTrack=()=>{};updateJobs=()=>{};`);
+  await v.run('prepareExport(true)');
+  assert.equal(v.run('calls.length'),0);assert.equal(v.run('approvalTarget.preview===child'),true);
+  await v.run('approveExport()');
+  assert.equal(v.run('calls[0][1].scenes[0].id'),'new');assert.equal(v.run('calls[0][1].timing_review'),'child:clock');
+  assert.equal(v.run('calls[0][1].term_review'),'child:terms');assert.equal(v.run('calls[1][1].plan_hash'),'new-hash');
+});
+
+test('feedback on an idle detail starts a live job watch; local text neither enters URLs nor submits twice', async()=>{
+  const p='e'.repeat(32),j='f'.repeat(32),f='a'.repeat(32);
+  const v=ui('/projects/'+p+'/clips/'+j+'/T01');
+  v.run(`const pid='${p}',fid='${f}',calls=[];let watched=false;
+    current={id:pid,revision:7,jobs:[]};activePreview={};$('feedbackWords').value='少一点停顿';$('feedbackSend').disabled=false;
+    syncFeedback=async()=>{};updateJobs=()=>{watched=isActive(current.jobs[0])};
+    api=async(url,body,method)=>{calls.push([url,body,method]);return method==='GET'?{id:pid,revision:7,jobs:[{id:fid,kind:'feedback',status:'running'}]}:{job:{id:fid,status:'queued'}};};
+    `);
+  await v.run('Promise.all([submitFeedback(),submitFeedback()])');
+  assert.equal(v.run('watched'),true);assert.equal(v.run('calls.length'),2);
+  assert.equal(v.run('calls[0][1].instruction'),'少一点停顿');assert.ok(!v.run('calls[0][0]').includes('停顿'));
+  assert.equal(v.run("$('feedbackWords').value"),'');
+});

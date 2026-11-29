@@ -10,7 +10,7 @@ import tempfile
 import sys
 
 from fastapi import FastAPI, File, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -84,11 +84,16 @@ class AnalysisScope(BaseModel):
     end: float | None = None
 
 
-def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
+def create_caption_app(workspace: CaptionWorkspace, port: int = 19784, *, showcase: bool = False):
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        await run_in_threadpool(workspace.close)
+        if not showcase:
+            board.start()
+        try:
+            yield
+        finally:
+            await run_in_threadpool(board.close)
+            await run_in_threadpool(workspace.close)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     origin = f'http://127.0.0.1:{port}'
@@ -103,6 +108,8 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
         if request.method not in ('GET', 'HEAD') and (
                 request.headers.get('origin') != origin or request.headers.get('x-autoclip-local') != '1'):
             return JSONResponse({'error': 'local_only'}, status_code=403)
+        if showcase and request.method not in ('GET','HEAD'):
+            return JSONResponse({'error':'demo_read_only'},status_code=403,headers={'Cache-Control':'no-store'})
         try:
             length = int(request.headers.get('content-length', '0') or '0')
         except ValueError:
@@ -132,27 +139,54 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     async def validation_error(_request, _error):
         return JSONResponse({'error': 'invalid_plan'}, status_code=422)
 
+    def shell(name):
+        if not showcase:
+            return FileResponse(ASSETS/name)
+        # A showcase never enables private uploads, model jobs or exports.
+        html=(ASSETS/name).read_text()
+        html,count=re.subn(r'<body(?=[\s>])','<body data-demo="1"',html,count=1)
+        if count!=1:raise CaptionError('not_found')
+        return Response(html,media_type='text/html')
+
     @app.get('/')
-    def index():
-        return FileResponse(ASSETS / 'index.html')
+    def index(request: Request):
+        # Previously opened project/run URLs are never redirected away from live work.
+        return shell('index.html' if request.query_params else 'workbench.html')
+
+    @app.get('/workbench')
+    def workbench_page():
+        return shell('workbench.html')
+
+    @app.get('/api/workbench-profile')
+    def workbench_profile():
+        return {'version':1,'demo':showcase,'read_only':showcase,'inference':'local_worker',
+                'codex':'explicit_local_control','exports':'manual_approval'}
 
     @app.get('/projects/{pid}/editor')
     def editor_page(pid: str):
         workspace.path(pid)
-        return index()
+        return shell('index.html')
 
     @app.get('/projects/{pid}/clips/{jid}/{cid}')
     def clip_page(pid: str, jid: str, cid: str):
         workspace.path(pid)
         if not re.fullmatch(r'[a-f0-9]{32}', jid) or not re.fullmatch(r'[TR][0-9]{2}', cid):
             raise CaptionError('not_found')
-        return index()
+        return shell('index.html')
 
     @app.get('/assets/{name}')
     def asset(name: str):
+        if name == 'workbench.html':
+            return shell('workbench.html')
         if name == 'font.ttf':
             return FileResponse(ASSETS.parent / 'fonts/NotoSansSC-Medium.ttf')
-        if name not in ('app.js', 'style.css', 'locales.json'):
+        if name == 'workbench-brand.png':
+            from backend.services.workbench_brand import verified_brand
+            data=verified_brand()
+            if data is None:raise CaptionError('not_found')
+            return Response(data,media_type='image/png')
+        if name not in ('app.js','style.css','locales.json','workbench.css','workbench.html','workbench.js',
+                        'workbench-i18n.js','workbench-detail.js'):
             raise CaptionError('not_found')
         return FileResponse(ASSETS / name)
 
@@ -237,7 +271,11 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
 
     @app.get('/api/projects/{pid}/analysis/{jid}/candidates/{cid}/preview')
     def candidate_preview(pid: str, jid: str, cid: str, director: bool = False, composition: bool = False, sentence: bool = False):
-        return workspace.candidate_preview(pid, jid, cid, director, composition=composition, sentence=sentence)
+        from backend.services.local_board import is_removed
+        with workspace.lock:
+            if is_removed(workspace,pid,jid,cid):
+                raise CaptionError('candidate_removed')
+            return workspace.candidate_preview(pid, jid, cid, director, composition=composition, sentence=sentence)
 
     @app.get('/api/projects/{pid}/transcript')
     def transcript(pid: str):
@@ -309,6 +347,10 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
         return FileResponse(path, media_type=media,
                             filename=None if kind == 'video' else ('captions.srt' if kind == 'subtitles' else 'plan.json'))
 
+    from backend.local_board_api import install_board
+    from backend.services.candidate_feedback import mount as mount_feedback
+    board=install_board(app,workspace)
+    mount_feedback(app,workspace)
     return app
 
 

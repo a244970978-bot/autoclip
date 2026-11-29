@@ -23,9 +23,10 @@ def main():
     proof_checksum = None
     term_checksum = None
     grid_checksum = None
+    feedback_checksum = None
 
     def no_connections(event, args):
-        if event == 'socket.connect' and not (job['kind'] == 'analyze' and
+        if event == 'socket.connect' and not (job['kind'] in ('analyze','feedback') and
                 isinstance(args[1], str) and args[1] == os.environ.get('AUTOCLIP_MODEL_SOCKET')):
             raise PermissionError('This worker is offline; no cloud fallback or downloads')
     sys.addaudithook(no_connections)
@@ -74,6 +75,14 @@ def main():
             with reporting(lambda value: atomic(task_path.parent / 'progress.json', {'fraction': value})):
                 generate_subtitle_for_video(video, output_path=subtitle, method='whisper_local', model='small',
                                            language='zh', enable_fallback=False, enable_speaker_diarization=False)
+        elif job['kind']=='feedback':
+            from backend.core import project_cancellation
+            from backend.services.candidate_feedback import perform
+            if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
+            with project_cancellation.bind(data['id']):
+                feedback_checksum=perform(project,data,job,task_path.parent,task['feedback_seed'],project_cancellation.run,
+                    lambda d,t:atomic(task_path.parent/'progress.json',dict(done=d,total=t,phase='feedback')))
+            if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
         elif job['kind']=='term_context':
             from backend.core import project_cancellation
             from backend.services.term_context_task import build
@@ -211,6 +220,10 @@ def main():
                                 if base:
                                     final = apply_framing(task_path.parent,data,job['id'],winner,base)
                                     term_review(task_path.parent,data,job['id'],winner['id'],final,video,project_cancellation.run,**postopts)
+                            # Same lazy on-device V3 instance for the winner and every eligible alternative.
+                            from backend.services.postcut_framing import frame_board_alternatives
+                            frame_board_alternatives(task_path.parent,data,job,chapters,pick,video,
+                                                     project_cancellation.run,progress)
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             if source_proof_summary:
@@ -240,6 +253,7 @@ def main():
             atomic(task_path.parent / 'term-context.json', report)
             term_checksum = report['checksum']
         result = {'status': 'completed', 'seconds': round(time.monotonic() - started, 3)}
+        if feedback_checksum is not None:result['feedback_checksum']=feedback_checksum
         if grid_checksum is not None:result['grid_checksum']=grid_checksum
         if term_checksum is not None:result['term_checksum']=term_checksum
         if proof_checksum is not None:result['proof_checksum']=proof_checksum

@@ -282,3 +282,64 @@ def apply_framing(jobdir,data,jid,chapter,draft):
         return dict(draft,scenes=out)
     except (OSError,AttributeError,KeyError,ValueError,TypeError):
         return draft
+
+
+# Bounds the additional work after the separately reviewed primary pick. Missing or
+# skipped receipts remain absent: an original subtitle is not a verified cut-clock.
+BOARD_ALTERNATIVE_LIMIT = 12
+
+
+def frame_board_alternatives(folder, data, job, report, pick, video, run, progress, *,
+                             check=None, preview=None, writer=None, clock=None, terms=None, checkpoint=None):
+    """Finalize only eligible board alternatives, inside the primary's lazy V3 scope."""
+    from backend.services.editorial_preselection import POLICY, verified
+    from backend.services.integrated_v3 import MODEL, PIPELINE
+    if (not data.get('board') or not pick or job.get('one_click') is not True or
+            job.get('pipeline') != PIPELINE or job.get('hearing_model') != MODEL or
+            job.get('hearing_policy') != POLICY or report.get('hearing_policy') != POLICY):
+        return
+    scope = report.get('scope')
+    if (not isinstance(scope,(list,tuple)) or len(scope)!=2 or scope[0]!=0 or
+            not isinstance(scope[1],(int,float)) or not math.isfinite(scope[1]) or
+            abs(scope[1]-data['info']['duration'])>.05):
+        return
+    from backend.core import project_cancellation
+    from backend.services.caption_term_review import build_review as term_review
+    from backend.services.final_caption_alignment import build_review as clock_review
+    from backend.services.local_captions import CaptionWorkspace
+    check = check or verified
+    preview = preview or CaptionWorkspace._preview_draft
+    writer = writer or write_framing
+    clock = clock or clock_review
+    terms = terms or term_review
+    checkpoint = checkpoint or project_cancellation.checkpoint
+
+    chosen=[]; seen={pick['chapter_id']}
+    for chapter in report['chapters']:
+        cid=chapter['id']
+        if cid in seen or not check(chapter,data,report['editing_request']):
+            continue
+        draft=preview(data,report,chapter)
+        if not draft:
+            continue
+        scenes=draft['scenes']
+        if not 1<=len(scenes)<=30 or not 0<sum(s['end']-s['start'] for s in scenes)<=160:
+            continue
+        chosen.append((chapter,draft));seen.add(cid)
+        if len(chosen)==BOARD_ALTERNATIVE_LIMIT:break
+    for i,(chapter,draft) in enumerate(chosen):
+        checkpoint()
+        progress(i,len(chosen),'speaker_frame')
+        writer(folder,data,job['id'],chapter,video,run,steady_sentence=True)
+        checkpoint()
+        progress(i,len(chosen),'postcut_captions')
+        final = apply_framing(folder,data,job['id'],chapter,draft)
+        # The clock keeps original cue IDs but measures the *finished* cut's tempo, order and edges.
+        # No synthetic timing label on a failed decoder; the player validates the receipt on read.
+        keyed={s['id']:s for s in chapter['scenes']}
+        exact=dict(chapter,scenes=[dict(keyed[s['id']],**s) for s in final['scenes']])
+        clock(folder,data,job['id'],exact,video,run,model_name=MODEL)
+        checkpoint()
+        terms(folder,data,job['id'],chapter['id'],final,video,run,model_name=MODEL)
+    if chosen:
+        progress(len(chosen),len(chosen),'postcut_captions')

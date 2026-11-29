@@ -94,7 +94,8 @@ async function listProjects(selected) {
   return data.projects;
 }
 function hasChanges() { return dirty || editorDirty || frameDirty || lexChanged || proofSelectionDirty || !!proofWrite; }
-function mayLeave() { return !hasChanges() || window.confirm(t('discard_notice')); }
+function unsentFeedback() {return !!(detailRoute && !$('feedbackBox').hidden && $('feedbackWords').value?.trim());}
+function mayLeave() { return (!hasChanges() && !unsentFeedback()) || window.confirm(t('discard_notice')); }
 async function loadProject(pid, activePickId=null) {
   if (!pid) return;
   const request = ++projectLoad;
@@ -110,6 +111,7 @@ async function loadProject(pid, activePickId=null) {
   const freshPick=activePickId && project.jobs.some(j=>j.id===activePickId&&j.one_click===true) ? {project:pid,job:activePickId} : null;
   requestedPick=overviewRoute ? (runPin ? (matchingRun(project)?{project:pid,job:runPin.job}:null) : freshPick||tabPick(project)) : null;
   if(freshPick)rememberPick(freshPick);
+  $('feedbackBox').hidden=true;$('feedbackWords').value='';$('feedbackStatus').textContent='';$('feedbackVersions').replaceChildren();feedbackKey='';++feedbackTicket;
   $('detailAdjust').hidden=true;$('manualResearch').hidden=false;$('adjustHelp').hidden=true;if(detailRoute)$('manual').hidden=true;
   frameDirty = false; lexChanged = false;
   clearProof();closeProofModels();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
@@ -745,6 +747,7 @@ function drawDetail() {
       brief.append(compare);
     }
   }
+  if(activePreview.feedback)$('detailIndex').textContent=t('fb_current')+' · '+$('detailIndex').textContent;
   if(detailChoice.reheard)$('detailIndex').textContent+=' · '+t('line_rehear_scope');
   $('detailTitle').textContent = choice.title;
   $('detailMeta').textContent = `${current.name} · ${t('source_range')} ${rangeLabel(choice)} · ${t('preview_length')} ${clockLabel(activePreview.track.duration)}`;
@@ -756,12 +759,13 @@ function drawDetail() {
   for (const [i, scene] of activePreview.draft.scenes.entries()) {
     const role = choice.scenes?.[i]?.role;
     const line = text('li', `${t('role_' + (role === 'hook' || role === 'close' && i === activePreview.draft.scenes.length - 1 ? role : 'body'))} · ${editRange(scene)}`);
+    if(activePreview.feedback)line.textContent=String(i+1)+' · '+editRange(scene)+' · '+String(scene.tempo||1)+'×';
     if(activePreview.director) line.textContent = t('director_'+scene.label)+' · '+editRange(scene)+' · '+String(scene.tempo || 1)+'×';
     const words = activePreview.track.source.filter(c => c.scene === i).map(c => c.text).join(' ');
     if (words) line.append(text('p', words));
     order.append(line);
   }
-  const notes = $('cutAudit'); notes.replaceChildren();appendFailures(notes,choice);
+  const notes = $('cutAudit'); notes.replaceChildren();if(!activePreview.feedback)appendFailures(notes,choice);
   if (activePreview.term_audit) {
     const audit=activePreview.term_audit, section=text('section','');
     section.append(text('strong',t('term_audit')));
@@ -793,6 +797,7 @@ function drawDetail() {
     info.append(text('small',t('director_listen_help')));notes.append(info);
     if (activePreview.director) return;
   }
+  if (activePreview.feedback) return; // Source-selection audits are not measurements of this alternative.
   if (choice.second_pass?.passed) notes.append(text('strong', t('second_pass')+' · '+t('pauses')+' '+choice.second_pass.pause+' · '+t('omit_filler')+' '+choice.second_pass.filler));
   const pauses = choice.removed_silence || [], omissions = choice.dropped || [];
   notes.append(text('p', `${t('pauses')} ${pauses.length} · ${t('omissions')} ${omissions.length}`));
@@ -825,7 +830,11 @@ async function loadDetail(jobId, chapterId) {
     const comparison = params.get('composition') === '1';
     if (sentence && (comparison || params.get('director')==='1')) throw new Error('revision_conflict');
     const query = sentence ? '?sentence=true' : comparison ? '?composition=true' : params.get('director')==='1' ? '?director=true' : '';
-    const preview = await api(`/api/projects/${pid}/analysis/${jobId}/candidates/${encodeURIComponent(chapterId)}/preview${query}`, null, 'GET');
+    const fb=params.getAll('feedback');
+    if(fb.length && (fb.length!==1||!/^[a-f0-9]{32}$/.test(fb[0])||query))throw new Error('revision_conflict');
+    const url='/api/projects/'+pid+'/analysis/'+jobId+'/candidates/'+encodeURIComponent(chapterId);
+    const preview = await api(fb.length ? url+'/feedback/'+fb[0]+'/preview' : url+'/preview'+query, null, 'GET');
+    if(fb.length && preview.feedback?.id!==fb[0])throw new Error('revision_conflict');
     if ((sentence && preview.composition?.whole_sentence !== true) || (comparison && !preview.composition)) throw new Error('revision_conflict');
     if (!keep()) return;
     if (current.revision !== revision || current.subtitle_sha256 !== subtitleHash || preview.revision !== revision
@@ -836,7 +845,7 @@ async function loadDetail(jobId, chapterId) {
         !Array.isArray(preview.track.output)) throw new Error('revision_conflict');
     activePreview = {...preview, timing};
     const pick = primaryPick(analysis), choice = choices[rank];
-    const primary = !preview.director && pick?.chapter_id === chapterId;
+    const primary = !preview.director && !preview.feedback && pick?.chapter_id === chapterId;
     detailChoice = {choice, rank, legacy: analysis.analysis_version === 'editorial_v1', primary, pick,
       reheard:!!analysis.reheard_from,editingRequest: analysis.editing_request, finalReason: pick?.final_comparison === 'model' ? analysis.final_review?.reason : null,
       other: primary ? choices.find(c => c.id !== chapterId && c.selection?.reason
@@ -844,6 +853,8 @@ async function loadDetail(jobId, chapterId) {
     $('detailStatus').textContent = '';
     $('detailContent').hidden = $('clipStudio').hidden = $('clipAudit').hidden = $('previewDisclaimer').hidden = false;
     $('detailAdjust').hidden=!!preview.composition || !!preview.director;
+    $('feedbackBox').hidden=!!preview.composition || !!preview.director || !heardInContext(analysis,choice);
+    if(!$('feedbackBox').hidden)syncFeedback(true).catch(fail);
     drawDetail(); showPlan(activePreview.draft);
     if (params.get('play') === '1' && !document.hidden) {
       $('stage').scrollIntoView({block:'center'});
@@ -1043,11 +1054,68 @@ function analysisProgress(progress) {
   const hasCount = Number.isInteger(progress?.done) && Number.isInteger(progress?.total) && progress.total > 0;
   return `${t(phase)}${hasCount ? ` · ${progress.done}/${progress.total}` : ''}`;
 }
+// Actual locally executed revisions of an immutable, reviewed cut. No automatic save/export.
+let feedbackTicket=0, feedbackKey='', feedbackSending=false;
+function feedbackPath(){
+  return '/api/projects/'+current.id+'/analysis/'+detailRoute[2]+'/candidates/'+encodeURIComponent(detailRoute[3])+'/feedback';
+}
+function feedbackError(code){
+  if(code==='feedback_no_change')return t('fb_nochange');
+  if(code==='feedback_unsupported'||code==='feedback_too_many_cuts'||code==='feedback_limit')return t('fb_unsupported')+' · '+code;
+  return friendly(code);
+}
+async function syncFeedback(force=false){
+  if(!detailRoute||!current||!activePreview||$('feedbackBox').hidden)return;
+  const job=detailRoute[2],cid=detailRoute[3],pid=current.id,rev=current.revision,preview=activePreview;
+  const hasActive=current.jobs.some(isActive);
+  $('feedbackSend').disabled=hasActive||feedbackSending||!$('feedbackWords').value.trim()||hasChanges();
+  const key=[pid,job,cid,rev,...current.jobs.filter(j=>j.kind==='feedback').map(j=>j.id+':'+j.status)].join('|');
+  if(!force&&feedbackKey===key)return;
+  const ticket=++feedbackTicket;feedbackKey=key;
+  try{
+    const result=await api(feedbackPath(),null,'GET');
+    if(ticket!==feedbackTicket || current?.id!==pid || preview!==activePreview || result.revision!==current.revision)return;
+    const links=$('feedbackVersions');links.replaceChildren();const base=candidateHref(pid,job,cid);
+    function link(label,path){const a=text('a',label);a.setAttribute('href',path);a.onclick=e=>{if(!mayLeave())e.preventDefault();};links.append(a);}
+    const board=params.get('board')==='1';
+    if(preview.feedback)link(t('fb_original'),base+(board?'?board=1':''));
+    let status=preview.feedback?t('fb_current')+' · '+preview.feedback.skills.map(k=>t('fb_'+k)).join(' / '):'';
+    const all=result.versions.filter(v=>/^[0-9a-f]{32}$/.test(v.id));let count=all.filter(v=>v.status==='completed').length;
+    for(const v of all){
+      if(v.status==='completed'){
+        const label=t('fb_version')+' '+count--+' · '+v.skills.map(k=>t('fb_'+k)).join(' / ')+' · '+Number(v.seconds_before).toFixed(1)+' s → '+Number(v.seconds_after).toFixed(1)+' s';
+        if(v.id!==preview.feedback?.id)link(label,base+'?feedback='+v.id+(board?'&board=1':''));
+        else links.append(text('strong',label));
+      }else if(v===all[0])status=(status?status+' · ':'')+(isActive(v)?t('fb_processing'):feedbackError(v.error||v.status));
+    }
+    $('feedbackStatus').textContent=status;
+  }catch(e){if(ticket===feedbackTicket){feedbackKey='';$('feedbackStatus').textContent=feedbackError(e.message);}}
+}
+async function submitFeedback(){
+  if(feedbackSending || !detailRoute || !activePreview || $('feedbackBox').hidden || $('feedbackSend').disabled)return;
+  const pid=current.id,revision=current.revision,instruction=$('feedbackWords').value.trim(),parent=activePreview.feedback?.id;
+  if(!instruction || hasChanges())return;
+  feedbackSending=true;$('feedbackSend').disabled=true;
+  try{
+    const load=projectLoad,preview=activePreview;
+    const {job}=await api(feedbackPath(),{revision,instruction,...(parent?{parent}:{})});
+    if(current?.id!==pid || current.revision!==revision)return;
+    if(!job?.id)throw new Error('revision_conflict');
+    $('feedbackWords').value='';$('feedbackStatus').textContent=t('fb_processing');
+    feedbackKey='';
+    // An idle detail page does not poll. Adopt the actual job snapshot to start its bounded watch.
+    const fresh=await api('/api/projects/'+pid,null,'GET');
+    if(projectLoad!==load || current?.id!==pid || activePreview!==preview || fresh.revision!==revision)return;
+    current=fresh;updateJobs();await syncFeedback(true);
+  }catch(e){$('feedbackStatus').textContent=feedbackError(e.message);}
+  finally{feedbackSending=false;if(current?.id===pid)syncFeedback().catch(fail);}
+}
 function updateJobs() {
+  if(detailRoute)syncFeedback().catch(fail);
   const active = current.jobs.find(isActive);
   $('settings').disabled = !!active || !current.cues.length;
   $('cancel').hidden = !active; $('retry').hidden = !!active || current.cues.length > 0;
-  $('status').textContent = dirty ? t('有修改未保存 · 本机暂存') : active ? `${t(active.kind === 'render' ? '正在渲染' : active.kind === 'analyze' ? 'analysis_running' : '字幕')}…` : (current.jobs.at(-1)?.error ? friendly(current.jobs.at(-1).error) : t('完成'));
+  $('status').textContent = dirty ? t('有修改未保存 · 本机暂存') : active ? `${t(active.kind === 'render' ? '正在渲染' : active.kind === 'analyze' ? 'analysis_running' : active.kind==='feedback' ? 'fb_processing' : '字幕')}…` : (current.jobs.at(-1)?.error ? friendly(current.jobs.at(-1).error) : t('完成'));
   updateOneClick(active);
   if($('editor').open){syncProof().catch(fail);syncCtx().catch(fail);}
   $('editTab').hidden = false;
@@ -1528,6 +1596,8 @@ async function start() {
   $('addScene').onclick = () => { if (localDraft.scenes.length >= 30) return; localDraft.scenes.push({ id: `s${crypto.randomUUID().replaceAll('-', '')}`, start: 0, end: Math.min(10, current.info.duration) }); changed(); drawScenes(); };
   $('save').onclick = guarded(savePlan);
   $('play').onclick = guarded(playDraft);
+  $('feedbackSend').onclick=guarded(submitFeedback);
+  $('feedbackWords').oninput=()=>syncFeedback().catch(fail);
   $('oneClick').onclick = guarded(startOneClick);$('detailAdjust').onclick=guarded(beginCandidateAdjust);
   $('rehear').onclick = guarded(startRehear);
   $('oneClickBrief').onkeydown = e => {
@@ -1660,7 +1730,7 @@ async function start() {
     if (job) await api(`/api/projects/${current.id}/jobs/${job.id}/cancel`);
   });
   $('retry').onclick = guarded(async () => { await api(`/api/projects/${current.id}/transcribe`); await loadProject(current.id); });
-  window.addEventListener('beforeunload', e => { if (hasChanges()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (hasChanges() || unsentFeedback()) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pageshow', e => { if (e.persisted) window.location.reload(); });
   $('video').addEventListener('seeked', updateCaption);
   $('video').addEventListener('play', updatePreviewControls);

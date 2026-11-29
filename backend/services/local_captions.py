@@ -151,7 +151,7 @@ class CaptionWorkspace:
             for job in data.get('jobs', []):
                 if job['status'] in ('queued', 'running'):
                     job.update(status='failed', error='interrupted')
-                    suffix = 'ai-ready' if job['kind'] == 'analyze' else 'ready'
+                    suffix = 'ai-ready' if job['kind'] in ('analyze','feedback') else 'ready'
                     ready = path.parent / 'metadata' / ('job-' + job['id']) / ('dispatch.' + suffix)
                     if ready.exists():
                         ready.rename(ready.with_suffix('.interrupted'))
@@ -185,16 +185,23 @@ class CaptionWorkspace:
             raise CaptionError('disk_full')
 
     def import_stream(self, stream, name: str, *, subtitles: Path | None = None,
-                      expected_sha: str | None = None):
+                      expected_sha: str | None = None, pending=None):
+        # Only Board.ingest supplies this private envelope. Validate and copy away
+        # from the live project directory; already-running analysis is not blocked.
+        from contextlib import nullcontext
         from backend.services.publish_export import _probe
         from backend.services.studio.audio import has_audio
         from backend.utils.ffmpeg_utils import get_ffprobe_path
-        with self.lock:
-            self.idle()
+        if pending is not None:
+            if (subtitles is not None or expected_sha is not None or not isinstance(pending,dict)
+                    or not re.fullmatch(r'[0-9a-f]{32}',str(pending.get('pid','')))):
+                raise CaptionError('invalid_request')
+        with self.lock if pending is None else nullcontext():
+            if pending is None:self.idle()
             if Path(name).suffix.lower() != '.mp4':
                 raise CaptionError('unsupported_format')
-            pid = uuid.uuid4().hex
-            path = self.projects / pid
+            pid = uuid.uuid4().hex if pending is None else pending['pid']
+            path = self.projects / pid if pending is None else self.root / ('.board-upload-'+uuid.uuid4().hex)
             (path / 'raw').mkdir(parents=True)
             video = path / 'raw/input.mp4'
             try:
@@ -210,7 +217,7 @@ class CaptionWorkspace:
                 if expected_sha and sha != expected_sha:
                     raise CaptionError('source_changed')
                 info = _probe(video)
-                if not (math.isfinite(info.get('duration', 0)) and info['duration'] > 0
+                if not (isinstance(info.get('duration'),(int,float)) and math.isfinite(info['duration']) and info['duration'] > 0
                         and info.get('width', 0) > 0 and info.get('height', 0) > 0):
                     raise CaptionError('invalid_media')
                 if not has_audio(video):
@@ -229,6 +236,15 @@ class CaptionWorkspace:
                 data = {'id': pid, 'name': Path(name).name[:160], 'status': 'imported', 'info': info,
                         'source_sha256': sha, 'revision': 1, 'cues': [], 'draft': draft,
                         'plan_hash': None, 'jobs': []}
+                if pending is not None:
+                    if not 18<=info['duration']<=3*3600:raise CaptionError('analysis_range')
+                    data['board']={k:v for k,v in pending.items() if k!='pid'}
+                    atomic(path/'caption-project.json',data)
+                    with self.lock:
+                        if self.closing:raise CaptionError('busy')
+                        if (self.projects/pid).exists():raise CaptionError('revision_conflict')
+                        path.rename(self.projects/pid)
+                    return data
                 self.put(data)
                 if subtitles is not None:
                     self.finish_transcript(data, subtitles)
@@ -311,6 +327,9 @@ class CaptionWorkspace:
                     raise CaptionError('revision_conflict')
                 jid,cid = token.groups()
                 matched,_ = self._analysis_result(data,jid)
+                if not matched:
+                    from backend.services.candidate_feedback import token_owner
+                    matched=token_owner(self,data,jid,cid,d.model_dump()['scenes'],timing_token,'clock')
                 review = load_review(self.path(pid)/'metadata'/('job-'+jid),data,jid,cid,d.model_dump()['scenes']) if matched else None
                 if not review or review['token']!=timing_token:
                     raise CaptionError('revision_conflict')
@@ -341,6 +360,9 @@ class CaptionWorkspace:
         if token:
             jid,cid = token.groups()
             matched,_ = self._analysis_result(data,jid)
+            if not matched:
+                from backend.services.candidate_feedback import token_owner
+                matched=token_owner(self,data,jid,cid,data['draft']['scenes'],value,'words')
             if matched:
                 folder = self.path(data['id'])/'metadata'/('job-'+jid)
                 review = load_review(folder,data,jid,cid,data['draft']['scenes'])
@@ -421,7 +443,7 @@ class CaptionWorkspace:
                                  polish_input=dict(report, chapters=initial), editing_request=report.get('editing_request'))
 
     def _enqueue(self, data, kind, *, plan_hash=None, approved=False, scope=None,
-                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small', proof_model='small', term_request=None,integrated=False):
+                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small', proof_model='small', term_request=None,integrated=False,feedback_request=None,feedback_seed=None):
         """Queue with self.lock held. A continuation and its link are persisted together."""
         self.idle()
         pid = data['id']
@@ -447,8 +469,9 @@ class CaptionWorkspace:
             from backend.services.local_hearing_model import verify_large_v3
             # Explicit action only. Missing or wrong bundle stops before a job can enter the queue.
             verify_large_v3()
+        if kind=='feedback' and not (feedback_seed and feedback_request):raise CaptionError('invalid_job')
         if kind=='term_context' and not term_request:raise CaptionError('invalid_job')
-        if kind not in ('render', 'transcribe', 'analyze','proofread','term_context'):
+        if kind not in ('render', 'transcribe', 'analyze','proofread','term_context','feedback'):
             raise CaptionError('invalid_job')
         if kind=='render' and 'caption_terms' in data:
             snapshot = data['caption_terms']
@@ -458,6 +481,7 @@ class CaptionWorkspace:
         track = self.saved_track(data) if kind=='render' else None
         self.space(max(256 * 1024**2, int(track['duration'] * 8 * 1024**2)) if track else 512 * 1024**2)
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
+        if kind=='feedback':job['feedback']=feedback_request
         if integrated:
             from backend.services.integrated_v3 import PIPELINE,MODEL,vocabulary_key
             if kind not in ('transcribe','analyze') or rehear_from or polish_input:raise CaptionError('invalid_job')
@@ -477,8 +501,11 @@ class CaptionWorkspace:
         path = self.path(pid) / 'metadata' / ('job-' + job['id'])
         path.mkdir(parents=True)
         try:
-            atomic(path / 'task.json', {'project': data, 'job': job, 'track': track, 'scope': scope, 'polish_input': polish_input})
+            atomic(path / 'task.json', {'project': data, 'job': job, 'track': track, 'scope': scope, 'polish_input': polish_input, **({'feedback_seed':feedback_seed} if kind=='feedback' else {})})
             data['jobs'].append(job)
+            # The first one-click and its durable queue claim share the same atomic write.
+            if integrated and one_click and data.get('board',{}).get('state')=='waiting':
+                data['board'].update(state='dispatched',job_id=job['id'])
             if previous is not None:
                 previous['one_click_next'] = job['id']
             self.put(data)
@@ -532,7 +559,7 @@ class CaptionWorkspace:
                 if self.profile:
                     # macOS refuses sandbox_apply from an already sandboxed parent.
                     # A separately launched deny-network broker consumes this local file queue.
-                    (path / ('dispatch.ai-ready' if job['kind'] == 'analyze' else 'dispatch.ready')).touch(exist_ok=False)
+                    (path / ('dispatch.ai-ready' if job['kind'] in ('analyze','feedback') else 'dispatch.ready')).touch(exist_ok=False)
                 else:
                     with (path / 'worker.stdout').open('wb') as out, (path / 'worker.stderr').open('wb') as err:
                         proc = subprocess.Popen(cmd, stdout=out, stderr=err, start_new_session=True)
@@ -567,6 +594,10 @@ class CaptionWorkspace:
                     if job.get('pipeline')=='integrated_v3_1':
                         job['subtitle_sha256']=data['subtitle_sha256']
                         data['transcript_model']={'name':'large-v3','source_job':jid,'original_subtitle':data['original_srt_sha256']}
+                if job['kind']=='feedback':
+                    seal=result.get('feedback_checksum')
+                    if not isinstance(seal,str) or not re.fullmatch('[0-9a-f]{64}',seal):raise CaptionError('revision_conflict')
+                    job['feedback_checksum']=seal
                 if job['kind']=='term_context':
                     chk=result.get('term_checksum')
                     if not isinstance(chk,str) or not re.fullmatch('[a-f0-9]{64}',chk):raise CaptionError('revision_conflict')

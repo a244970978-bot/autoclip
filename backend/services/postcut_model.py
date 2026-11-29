@@ -45,6 +45,8 @@ def compatible(receipt, data, jid):
     # retroactive V3 label for an unmarked post-cut sidecar.
     job = next((j for j in data.get('jobs', ()) if j.get('id') == jid), {})
     actual = receipt.get('postcut_asr')
+    if job.get('kind') == 'feedback':
+        return actual == binding('large-v3')
     if job.get('pipeline') == 'integrated_v3_1':
         return job.get('hearing_model') == 'large-v3' and actual == binding('large-v3')
     if actual is None:
