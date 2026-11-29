@@ -35,7 +35,7 @@ def test_required_policy_never_falls_back_to_text_only():
 
 
 def scenario(monkeypatch, *, reject_audio=(), reject_context=(), bad_words=(), bad_compare=False,
-             modes=('source_order','hook_first','source_order'), retry=False, retry_pass=True):
+             modes=('source_order','hook_first','source_order'), retry=False, retry_pass=True, repair=False):
     """Exercise real opening, player, decision, selector; only offline inference uses scripted doubles."""
     from backend.services.editorial_preselection import CONTEXT_KEYS, finish_preselection
     from backend.tests.test_editorial_openings import run, TASK
@@ -61,7 +61,9 @@ def scenario(monkeypatch, *, reject_audio=(), reject_context=(), bad_words=(), b
     def valid(r,c,d,keywords):
         return (isinstance(r,dict) and r.get('passed') is True and r.get('words')==keywords
                 and r.get('source')==d['source_sha256'] and r.get('edit')==c['second_pass']['edit_hash'])
-    monkeypatch.setitem(sys.modules,'backend.services.editorial_hearing',SimpleNamespace(anchor_rows=anchors,valid_hearing=valid))
+    from backend.services.editorial_hearing import normalize, VAGUE
+    monkeypatch.setitem(sys.modules,'backend.services.editorial_hearing',
+                        SimpleNamespace(anchor_rows=anchors,valid_hearing=valid,normalize=normalize,VAGUE=VAGUE))
     def alternate(c,req,r,d):
         events.append(('retry',c['id'],c['mode']))
         if not retry:return None
@@ -76,7 +78,7 @@ def scenario(monkeypatch, *, reject_audio=(), reject_context=(), bad_words=(), b
         cid,mode=current
         events.append((stage,cid,mode))
         if stage=='preselection_keywords':
-            return {'opening':['不存在' if cid in bad_words else ('退货' if '退货' in p['opening'] else '尺码表')],
+            return {'opening':['退' if cid in bad_words and not (repair and p.get('retry')) else ('退货' if '退货' in p['opening'] else '尺码表')],
                     'claim':['尺码表']}
         assert stage=='heard_context'
         assert p['editing_request']==TASK['text'] and p['keywords']['claim']==['尺码表']
@@ -170,3 +172,17 @@ def test_real_receipt_and_player_bound_to_current_corrected_words():
     # Even with the same supplied digests, changed anchor text cannot impersonate a validated sound.
     rows[2]['text']=rows[2]['original_text']
     assert CaptionWorkspace.primary_pick(data,r) is None
+
+@pytest.mark.parametrize('repair',[False,True])
+def test_one_structural_repair_before_any_listening(monkeypatch,repair):
+    d,r,seen=scenario(monkeypatch,bad_words=('T0',),modes=('source_order',),repair=repair)
+    stages=[e[0] for e in seen]
+    assert stages==['preselection_keywords','preselection_keywords']+(['sound','heard_context'] if repair else [])
+    assert bool(CaptionWorkspace.primary_pick(d,r)) is repair
+
+
+def test_prelisten_refuses_normalized_fillers_or_one_character_with_punctuation():
+    from backend.services.editorial_preselection import _words
+    a={'opening':[{'text':'然后，先核对库存。'}], 'claim':[{'text':'之后再看销量。'}]}
+    for word in ('然后','然 后','先','存。','。'):
+        assert _words({'opening':[word],'claim':['销量']},a) is None
