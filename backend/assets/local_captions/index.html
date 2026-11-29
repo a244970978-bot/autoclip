@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AutoClip · 本地剪辑</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
+<html lang="zh" spellcheck="false"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AutoClip · 本地剪辑</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
 <body>
 <header>
   <a class="brand" id="home" href="/">AutoClip <span data-t="local_workbench"></span></a>
@@ -23,7 +23,7 @@
     </div>
     <div class="brief-row">
       <label for="oneClickBrief"><span data-t="editing_brief"></span>
-        <input id="oneClickBrief" type="text" maxlength="240" autocomplete="off" data-placeholder="editing_brief_hint">
+        <input id="oneClickBrief" spellcheck="false" type="text" maxlength="240" autocomplete="off" data-placeholder="editing_brief_hint">
       </label>
       <button class="primary" id="oneClick" data-t="one_click_generate"></button>
     </div>
@@ -88,8 +88,8 @@
     <summary data-t="one_click_manual"></summary>
     <p data-t="smart_explain"></p>
     <div class="smart-controls">
-      <label><span data-t="scope_from"></span> <input id="smartStart" placeholder="0:00"></label>
-      <label><span data-t="scope_to"></span> <input id="smartEnd" placeholder="MM:SS"></label>
+      <label><span data-t="scope_from"></span> <input id="smartStart" spellcheck="false" placeholder="0:00"></label>
+      <label><span data-t="scope_to"></span> <input id="smartEnd" spellcheck="false" placeholder="MM:SS"></label>
       <button id="analyze" data-t="find_topics"></button>
     </div>
     <p id="smartStatus" class="privacy" role="status"></p><div id="chapters"></div>
@@ -100,9 +100,9 @@
   <div class="dialog-head"><h2 id="editorTitle" data-t="full_transcript"></h2><button class="round-close" id="closeEditor" data-label="close_dialog">×</button></div>
   <p class="privacy" data-t="local_notice"></p><p id="editorError" class="error" role="alert"></p><details id="proofPanel" class="lexicon"><summary data-t="proof_heading"></summary><p class="privacy" data-t="proof_help"></p>
   <div class="line-actions"><button id="proofStart" data-t="proof_run"></button><button id="proofStop" hidden data-t="取消"></button></div>
-  <p id="proofStatus" role="status"></p><ol id="proofRows"></ol><div id="proofPager" hidden><button id="proofPrev" data-label="prev_page">‹</button> <span id="proofPage"></span> <button id="proofNext" data-label="next_page">›</button></div>
+  <p id="proofStatus" role="status"></p><p id="proofCoverage" class="privacy" hidden></p><ol id="proofRows"></ol><div id="proofPager" hidden><button id="proofPrev" data-label="prev_page">‹</button> <span id="proofPage"></span> <button id="proofNext" data-label="next_page">›</button></div>
   <button id="proofApply" hidden data-t="proof_copy"></button><audio id="proofAudio" preload="none" hidden></audio>
-</details><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>
+</details><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" spellcheck="false" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" spellcheck="false" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>
   <div class="dialog-foot">
     <div class="paging"><button id="cuePrev" data-label="prev_page">‹</button><span id="cuePage" role="status"></span><button id="cueNext" data-label="next_page">›</button></div>
     <a id="transcriptDownload" data-t="download_transcript" download></a>

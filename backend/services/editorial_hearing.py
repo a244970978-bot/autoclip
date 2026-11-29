@@ -3,6 +3,11 @@
 No user dictionary, transcript text or expected keywords are given to Whisper. The two differently
 contextualized reads are the same model, not independent witnesses. A manual edit is a new spelling
 to test at its actual time, never a bypass. Raw audio/decoder text stay in this job's memory.
+
+A protected word must fit completely inside the retained source audio for this occurrence.
+'keyword_outside_cut' means a matching sound is not fully kept, not that the caption is wrong.
+'keyword_cue_timing' means a matching sound is kept but cannot be attributed to this cue.
+Neither reason counts as a pass or changes the edit; ambiguous duplicates remain unconfirmed.
 """
 from difflib import SequenceMatcher
 import math
@@ -17,10 +22,12 @@ from backend.services.final_caption_alignment import signature
 from backend.services.local_captions import CaptionError
 
 VERSION='anchor_audio_1'
+MATCHER_REVISION=3
+CLOCK_EPS=1e-6  # input/output second rounding, not acoustic tolerance
 ROLES=('opening','claim')
 END=re.compile(r'[。！？!?][”’」』"]*\s*$')
 VAGUE={'这个','那个','就是','所以','然后','因为','其实','我们','他们','这个事情','怎么说','我觉得','就是说','非常重要'}
-REASONS={'matched','keyword_mismatch','keyword_uncertain','keyword_outside_cut','context_mismatch','audio_unavailable','invalid_anchor','invalid_keywords'}
+REASONS={'matched','keyword_mismatch','keyword_uncertain','keyword_outside_cut','keyword_cue_timing','context_mismatch','audio_unavailable','invalid_anchor','invalid_keywords'}
 
 
 def anchor_rows(chapter,data):
@@ -97,33 +104,111 @@ def _class_context(s):
     return [m.group() for m in LOGIC.finditer(s)]
 
 
-def _view(words,rows,cuts):
-    a,b=rows[0]['start'],rows[-1]['end'];chunks=[]
+def _anchor_cuts(chapter,role,rows,data):
+    """Use this occurrence of the opening, not a later complete replay of the same sentence."""
+    pos={row['id']:i for i,row in enumerate(data['cues'])}
+    ids={pos[row['id']] for row in rows}; last=pos[rows[-1]['id']]
+    chosen=[]
+    for i,scene in enumerate(chapter['scenes']):
+        if role=='opening' and chapter['mode']=='hook_first' and scene['role']!='hook':break
+        a,b=pos[scene['first']],pos[scene['last']]
+        if any(a<=j<=b for j in ids):chosen.append(dict(scene,_edit_index=i))
+        if role=='opening' and chapter['mode']=='source_order' and a<=last<=b:break
+    return chosen
+
+
+def _spans(cuts):
+    # Only touch-contiguous source intervals that are also adjacent in the *edit* may
+    # support one phrase. A reorder or a removed gap cannot be crossed for evidence.
+    spans=[];prior=None
+    for i,scene in enumerate(cuts):
+        idx=scene.get('_edit_index',i)
+        a,b=scene['start'],scene['end']
+        if not all(type(x) in (int,float) and math.isfinite(x) for x in (a,b)) or not 0<=a<b:
+            raise ValueError('invalid source interval')
+        if spans and idx==prior+1 and abs(spans[-1][1]-a)<=CLOCK_EPS:spans[-1]=(spans[-1][0],b)
+        else:spans.append((a,b))
+        prior=idx
+    return spans
+
+
+def _kept(a,b,spans):
+    return any(l-CLOCK_EPS<=a<b<=r+CLOCK_EPS for l,r in spans)
+
+
+def _chunks(words):
     for w in words:
         x,y,p=w['start'],w['end'],w['prob']
-        if not all(type(k) in (int,float) and math.isfinite(k) for k in (x,y,p)) or not x<y or not 0<=p<=1:continue
-        mid=(x+y)/2
-        if (not a-.16<=mid<=b+.16 or not any(s['start']-.08<=mid<=s['end']+.08 for s in cuts)
-            or not any(c['start']-.20<=mid<=c['end']+.20 for c in rows)):continue
-        chunks.append((w['text'],(x,y,p)))
-    return canonical_parts(chunks)
+        if (all(type(k) in (int,float) and math.isfinite(k) for k in (x,y,p))
+            and x<y and 0<=p<=1 and isinstance(w['text'],str)):
+            yield w['text'],(x,y,p)
 
 
-def _locate(view,literal):
-    s,times=view;key,a,b=literal;hits=[]
+def _view(words,rows,cuts):
+    spans=_spans(cuts)
+    return canonical_parts((txt,(x,y,p)) for txt,(x,y,p) in _chunks(words)
+                           if _kept(x,y,spans)
+                           and any(c['start']<=(x+y)/2<c['end'] for c in rows))
+
+
+def _occurrences(view,key):
+    s,times=view
     for m in re.finditer(re.escape(key),s):
-        tt=times[m.start():m.end()];start,end=tt[0][0],tt[-1][1]
-        if not a-.25<=(start+end)/2<=b+.25 or start<a-.70 or end>b+.70:continue
-        if min(p[2] for p in tt)<.40 or sum(p[2] for p in tt)/len(tt)<.66:continue
+        tt=times[m.start():m.end()]
+        if (tt and min(p[2] for p in tt)>=.40 and sum(p[2] for p in tt)/len(tt)>=.66):
+            yield tt
+
+
+def _locate(view,literal,spans=None):
+    key,a,b=literal;hits=[]
+    for tt in _occurrences(view,key):
+        start=min(v[0] for v in tt);end=max(v[1] for v in tt)
+        if not all(a<=(x+y)/2<b for x,y,_ in tt) or start<a-.70 or end>b+.70:continue
+        if spans is not None and not _kept(start,end,spans):continue
         hits.append((start,end))
     return hits
 
 
-def _judge(txt,literals,views):
+def _edge_reason(literals,views,decoded,spans):
+    """Diagnostic only. Never promote a word from context or infer which nearby speaker said it.
+
+    Two high-confidence timed occurrences must agree on location and class. An ambiguous
+    duplicate, a missing word, or disagreement keeps the ordinary unconfirmed result.
+    """
+    if len(decoded)!=2 or len(views)!=2:return None
+    wide=[canonical_parts(_chunks(words)) for words in decoded]
+    reasons=set()
+    for literal in literals:
+        key=literal[0]
+        located=[_locate(view,literal,spans) for view in views]
+        if all(located):continue
+        if any(located):return None
+        pair=[]
+        for v in wide:
+            hits=list(_occurrences(v,key))
+            if len(hits)!=1:return None
+            x=min(k[0] for k in hits[0]);y=max(k[1] for k in hits[0])
+            pair.append((x,y,_kept(x,y,spans)))
+        (x,y,kept),(u,v,other)=pair
+        if max(abs(x-u),abs(y-v))>.25 or kept!=other:return None
+        # "Inside" means inside a retained span, NOT proven to belong to this cue.
+        reasons.add('keyword_cue_timing' if kept else 'keyword_outside_cut')
+    if 'keyword_outside_cut' in reasons:return 'keyword_outside_cut'
+    return 'keyword_cue_timing' if reasons else None
+
+
+def _judge(txt,literals,views,spans=None,decoded=None):
     # Compare whole-anchor context as a guard against cherry-picked keyword matches.
     # It is *additional* to the exact protected, preselected string and timing checks.
+    wide=None if decoded is None else [canonical_parts(_chunks(raw)) for raw in decoded]
     for word,a,b in literals:
-        hits=[_locate(v,(word,a,b)) for v in views]
+        hits=[_locate(v,(word,a,b),spans) for v in views]
+        if wide is not None:
+            # A cue mask can hide speech between subtitle spans. Removing that speech
+            # may not concatenate two unrelated syllables into a "heard" keyword.
+            for i,raw in enumerate(wide):
+                actual={(min(t[0] for t in ts),max(t[1] for t in ts)) for ts in _occurrences(raw,word)}
+                hits[i]=[span for span in hits[i] if span in actual]
         if any(word not in s for s,_ in views):return 'keyword_mismatch'
         if any(not h for h in hits):return 'keyword_uncertain'
         if not any(abs(x[0]-y[0])<=.65 and abs(x[1]-y[1])<=.65 for x in hits[0] for y in hits[1]):
@@ -183,27 +268,23 @@ class HearingSession:
             details={**_times(rows),'reads':0,'key_count':len(keys) if isinstance(keys,list) else 0,'passed':False}
             try: txt,literals=_literals(keys,rows,self.terms)
             except (ValueError,TypeError):outcomes[role]={**details,'reason':'invalid_keywords'};continue
-            views=[]
+            views=[];decoded=[];spans=[]
             try:
+                cuts=_anchor_cuts(chapter,role,rows,data);spans=_spans(cuts)
                 a,b=rows[0]['start'],rows[-1]['end'];duration=data['info']['duration']
                 ranges=[(max(0,a-2.8),min(duration,b+2.3)),(max(0,a-6.1),min(duration,b+5.6))]
-                decoded = []
                 if ranges[0]!=ranges[1]:
                     decoded=[self._words(x,y) for x,y in ranges]
-                    views=[_view(words,rows,chapter['scenes']) for words in decoded]
+                    views=[_view(words,rows,cuts) for words in decoded]
             except (JobStopped,ProjectDeleted,ServiceRestarted,CaptionError):raise
             except (ValueError,TypeError,OSError,RuntimeError,SubprocessError,ImportError):pass
             count=sum(bool(v[0]) for v in views)
-            reason=_judge(txt,literals,views) if count==2 else 'audio_unavailable'
-            if reason=='keyword_mismatch':
-                # Diagnostic only: neighboring audio must NEVER qualify a cut.
-                outside=[normalize(''.join(w['text'] for w in stream)) for stream in decoded]
-                missing=[w for w,_,_ in literals if any(w not in s for s,_ in views)]
-                if missing and all(w in s for w in missing for s in outside):
-                    reason='keyword_outside_cut'
+            reason=_judge(txt,literals,views,spans,decoded) if count==2 else 'audio_unavailable'
+            if reason in ('keyword_mismatch','keyword_uncertain','audio_unavailable'):
+                reason=_edge_reason(literals,views,decoded,spans) or reason
             outcomes[role]={**details,'reads':count,'passed':reason=='matched','reason':reason}
         passed=all(a['passed'] for a in outcomes.values())
-        receipt={**bound,'matcher_revision':2,'model':self.model_name,'model_revision':(
+        receipt={**bound,'matcher_revision':MATCHER_REVISION,'model':self.model_name,'model_revision':(
                  'edaa852ec7e145841d8ffdb056a99866b5f0a478' if self.model_name=='large-v3' else 'local_small_pinned'),
                  'passed':passed,'reason':'matched' if passed else 'anchor_rejected',
                  'anchors':outcomes,'keywords':keywords}
@@ -221,7 +302,7 @@ def audit_candidate(video,chapter,data,run,*,session=None,keywords=None):
 
 def bound_hearing(receipt,chapter,data,keywords=None):
     try:
-        if not isinstance(receipt,dict):return False
+        if not isinstance(receipt,dict) or receipt.get('matcher_revision')!=MATCHER_REVISION:return False
         keys=receipt['keywords'];anchors=anchor_rows(chapter,data)
         if keywords is not None and keys!=keywords:return False
         if any(receipt.get(k)!=v for k,v in _binding(chapter,data,anchors,keys).items()):return False

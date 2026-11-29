@@ -13,6 +13,16 @@ from backend.services.local_captions import CaptionError, atomic, digest
 MAX_REPORT=48 * 1024**2
 
 
+def proof_carrier(job):
+    # A completed independent proof or the *producer* of a whole-source analysis proof.
+    # A normal analysis, a locked reread or an analysis only referencing a prior job owns no proof.
+    return (job.get('kind')=='proofread' or
+            (job.get('kind')=='analyze' and job.get('one_click') is True and not job.get('rehear_from')
+             and job.get('hearing_policy')=='opening_claim_v1'
+             and isinstance(job.get('source_proof_checksum'),str)
+             and re.fullmatch(r'[a-f0-9]{64}',job['source_proof_checksum']) is not None))
+
+
 def load_result(ws,data,jid):
     return read_proof(ws.path(data['id']), data, jid)
 
@@ -20,8 +30,9 @@ def load_result(ws,data,jid):
 def read_proof(project,data,jid):
     from backend.services.caption_acoustic_revision import valid_revision
     if not isinstance(jid,str) or not re.fullmatch(r'[a-f0-9]{32}',jid):raise CaptionError('not_found')
-    if not any(j['id']==jid and j['kind']=='proofread' and j['status']=='completed'
-               and j.get('subtitle_sha256')==data['subtitle_sha256'] for j in data['jobs']):
+    owner=next((j for j in data['jobs'] if j['id']==jid and proof_carrier(j) and j['status']=='completed'
+                and j.get('subtitle_sha256')==data['subtitle_sha256']),None)
+    if owner is None:
         raise CaptionError('revision_conflict')
     if project.name!=data['id'] or project.is_symlink():raise CaptionError('revision_conflict')
     folder=project/'metadata'/('job-'+jid)
@@ -32,7 +43,8 @@ def read_proof(project,data,jid):
             st=os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_REPORT:raise ValueError
             receipt=json.loads(f.read(MAX_REPORT+1))
-        if not valid_revision(receipt,data):raise ValueError
+        if (not valid_revision(receipt,data) or (owner['kind']=='analyze' and
+                receipt['checksum']!=owner['source_proof_checksum'])):raise ValueError
         return receipt
     except (OSError,ValueError,TypeError,KeyError,RecursionError) as exc:
         raise CaptionError('revision_conflict') from exc
@@ -53,9 +65,14 @@ def visible(receipt,data):
         if isinstance(after,str) and after.strip() and after!=r['before']:
             options.append(dict(id=r['id'],start=r['start'],end=r['end'],before=r['before'],
                                 after=after,kind=kind))
-    return dict(revision=data['revision'],rows=options,total=len(receipt['rows']),
+    rows=receipt['rows']
+    selectable_review=sum(v['kind']=='review' for v in options)
+    return dict(revision=data['revision'],rows=options,total=len(rows),
+                no_replacement_count=sum(r['status']=='review' for r in rows)-selectable_review,
+                matched_current_count=sum(r['status']=='unchanged' and r['reason']=='two_reads_agree' for r in rows),
+                protected_manual_count=sum(r['status']=='protected_manual' for r in rows),
                 suggested_count=sum(v['kind']=='safe' for v in options),
-                review_count=sum(v['kind']=='review' for v in options))
+                review_count=selectable_review)
 
 
 def make_copy(ws,pid,jid,revision,ids):

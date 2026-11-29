@@ -583,7 +583,7 @@ function drawLineAudit(preview){
 function failedHearingReasons(choice){
   const r=choice?.preselection_review, result=[];
   if(!r||r.passed===true)return result;
-  const keys=['keyword_outside_cut','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable'];
+  const keys=['keyword_outside_cut','keyword_cue_timing','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable'];
   for(const role of ['opening','claim']){
     const a=r.audio?.anchors?.[role];
     if(a?.passed===false && keys.includes(a.reason))result.push({role,key:'why_'+a.reason});
@@ -671,7 +671,8 @@ function drawDetail() {
   if(detailChoice.reheard)$('detailIndex').textContent+=' · '+t('line_rehear_scope');
   $('detailTitle').textContent = choice.title;
   $('detailMeta').textContent = `${current.name} · ${t('source_range')} ${rangeLabel(choice)} · ${t('preview_length')} ${clockLabel(activePreview.track.duration)}`;
-  document.title = `${choice.title} · AutoClip`;
+  // Browser history/sync must not receive the local candidate or source name.
+  document.title = t('预览') + ' · AutoClip';
   drawLineAudit(activePreview);
   drawEvidence(choice, legacy);
   const order = $('clipTimeline'); order.replaceChildren();
@@ -938,7 +939,7 @@ async function playDraft() {
   await video.play();
 }
 function analysisProgress(progress) {
-  const phases = {hearing:'hearing_progress',hearing_context:'hearing_context_progress',polish:'second_progress',read:'analysis_read', synthesis:'analysis_synthesis', screen:'analysis_screen', compare:'analysis_compare', body_review:'analysis_body_review',
+  const phases = {proofread:'proof_running',hearing:'hearing_progress',hearing_context:'hearing_context_progress',polish:'second_progress',read:'analysis_read', synthesis:'analysis_synthesis', screen:'analysis_screen', compare:'analysis_compare', body_review:'analysis_body_review',
     audio:'analysis_audio', scan:'analysis_topics', topics:'analysis_topics', body:'analysis_body', hook:'analysis_hook', review:'analysis_review'};
   const phase = Object.hasOwn(phases, progress?.phase) ? phases[progress.phase] : 'analysis_running';
   const hasCount = Number.isInteger(progress?.done) && Number.isInteger(progress?.total) && progress.total > 0;
@@ -1003,12 +1004,14 @@ async function importFile(file) {
 // Suggestions are session-local. Edits only ever target a new project via the selected IDs.
 let proofPin=null, proofState=null, proofLoading=null, proofWrite=null, proofSelectionDirty=false, proofListen=0;
 const proofKey=(project,job)=>JSON.stringify([project.id,project.revision,project.subtitle_sha256,job.id]);
-function latestProof(project){return project?.jobs.findLast(j=>j.kind==='proofread' && (isActive(j) || j.status!=='completed' && !j.subtitle_sha256 || j.subtitle_sha256===project.subtitle_sha256));}
+function proofCarrier(j){return j.kind==='proofread' || (j.kind==='analyze' && j.one_click===true && !j.rehear_from &&
+  j.status==='completed' && j.hearing_policy==='opening_claim_v1' && /^[a-f0-9]{64}$/.test(j.source_proof_checksum??''));}
+function latestProof(project){return project?.jobs.findLast(j=>proofCarrier(j) && (isActive(j) || j.status!=='completed' && !j.subtitle_sha256 || j.subtitle_sha256===project.subtitle_sha256));}
 // A review link names one completed job, not "whichever report happens to exist now".
 // No cloud, writes, job creation or fallback to a neighbouring project from this path.
 function exactProofJob(pid,jid){
   if(current?.id!==pid || !/^[a-f0-9]{32}$/.test(jid))return null;
-  const latest=current.jobs.findLast(j=>j.kind==='proofread');
+  const latest=current.jobs.findLast(proofCarrier);
   return latest?.id===jid && latest.status==='completed' && !!latest.subtitle_sha256 &&
     latest.subtitle_sha256===current.subtitle_sha256 ? latest : null;
 }
@@ -1092,6 +1095,12 @@ function drawProofRows(){
   }
   updateProofControls();
 }
+function proofCoverageLine(d){
+  const counts=[d.total,d.no_replacement_count,d.matched_current_count,d.protected_manual_count,d.suggested_count,d.review_count];
+  if(!counts.every(n=>Number.isSafeInteger(n)&&n>=0)||counts.slice(1).reduce((a,b)=>a+b,0)!==d.total)return '';
+  return t('proof_coverage').replace('{total}',d.total).replace('{none}',d.no_replacement_count)
+    .replace('{same}',d.matched_current_count).replace('{manual}',d.protected_manual_count);
+}
 function updateProofControls(){
   if(!current)return;
   const j=latestProof(current),active=current.jobs.find(isActive),s=proofState;
@@ -1107,6 +1116,8 @@ function updateProofControls(){
   $('proofPager').hidden=pageCount<=1;
   $('proofPrev').disabled=!ready||s.page===0; $('proofNext').disabled=!ready||s.page+1>=pageCount;
   $('proofPage').textContent=ready?(s.page+1)+'/'+pageCount:'';
+  const coverage=ready?proofCoverageLine(s.data):'';
+  $('proofCoverage').textContent=coverage;$('proofCoverage').hidden=!coverage;
   const progress=j?.progress,hasCount=Number.isInteger(progress?.done)&&Number.isInteger(progress?.total);
   $('proofStatus').textContent=!pinnedOK?t('proof_link_unavailable'):proofWrite?t('加载中'):j && isActive(j)?t('proof_running')+(hasCount?' · '+progress.done+'/'+progress.total:'')
     :j?.error?friendly(j.error):j?.status==='cancelled'?friendly('cancelled'):s?.error?friendly(s.error):ready?(s.data.rows.length?t('proof_safe')+' '+s.data.suggested_count+' · '+t('proof_review')+' '+s.data.review_count:t('proof_none'))
@@ -1174,7 +1185,7 @@ function drawCues() {
     if (seek.tagName === 'BUTTON') seek.onclick = () => {
       if (closeEditor()) { showOriginal(cue.start); $('video').play().catch(fail); }
     };
-    const area = document.createElement('textarea'); area.value = captionEdits.get(cue.id) ?? cue.text;
+    const area = document.createElement('textarea'); area.spellcheck = false; area.value = captionEdits.get(cue.id) ?? cue.text;
     area.setAttribute('aria-label', `${t('字幕')} ${cue.id}`);
     area.oninput = () => { captionEdits.set(cue.id, area.value); editorDirty = true; $('editCount').textContent = `${captionEdits.size}`; };
     row.append(seek, area); $('cueList').append(row);

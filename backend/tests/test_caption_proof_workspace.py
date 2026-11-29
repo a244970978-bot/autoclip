@@ -9,6 +9,23 @@ from backend.services.local_captions import atomic,CaptionError,digest
 from backend.tests.test_local_captions import workspace,fixture_media,project  # noqa: F401
 
 
+def test_visible_summary_partitions_cues_without_calling_uncertainty_an_error():
+    def row(i,status,reason,**kwargs):
+        return dict(id=str(i),start=i,end=i+1,before='raw',status=status,reason=reason,**kwargs)
+    rows=[
+        row(0,'protected_manual','preserve_revision'),
+        row(1,'unchanged','two_reads_agree'),
+        row(2,'review','different_readings'),row(3,'review','uncertain_edges'),
+        row(4,'proposed','equivalent_written_form',after='clean'),
+        row(5,'review','lexical_change_needs_listener',evidence={'windows':[{'reading':'alternative'}]*2}),
+    ]
+    report=visible({'rows':rows},{'revision':7})
+    assert (report['total'],report['no_replacement_count'],report['matched_current_count'],
+            report['protected_manual_count'],report['suggested_count'],report['review_count'])==(6,2,1,1,1,1)
+    assert [(r['id'],r['kind']) for r in report['rows']]==[('4','safe'),('5','review')]
+    assert all('evidence' not in r for r in report['rows'])
+
+
 def test_copy_accepts_only_bound_choices_and_preserves_manual_history(workspace,project):
     p=workspace.path(project['id']); v=p/'raw/input.mp4'; c=project['cues']
     c[0]['text']=c[0]['original_text']='核对帐户'

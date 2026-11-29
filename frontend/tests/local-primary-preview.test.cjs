@@ -322,13 +322,29 @@ test('rehear control is scoped to latest failed server-approved report and safel
   assert.ok(v.run('!JSON.stringify(posts).includes("unrelated unsaved text") && requestedPick.job==="new"'));
 });
 test('per-anchor hearing failures are distinguished without manufacturing a keyword or quoting private text',()=>{
-  const v=ui();for(const reason of ['keyword_outside_cut','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable']){
+  const v=ui();for(const reason of ['keyword_outside_cut','keyword_cue_timing','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable']){
     assert.equal(v.run('failedHearingReasons('+JSON.stringify({preselection_review:{audio:{anchors:{opening:{passed:false,reason},claim:{passed:true}}}}})+')[0].key'),'why_'+reason);
   }
 });
 const proofRows={revision:3,total:3,suggested_count:1,review_count:1,rows:[
   {id:'c1',before:'二十',after:'20',kind:'safe',start:1,end:2},
   {id:'c2',before:'A synthetic noun',after:'Alternative noun',kind:'review',start:3,end:5}]};
+test('audit coverage is displayed only for a completed current report with balanced optional counts',()=>{
+  const v=ui(),dict=JSON.parse(readFileSync(path.join(__dirname,'../../backend/assets/local_captions/locales.json'),'utf8'));
+  v.run(`messages=${JSON.stringify(dict)};language='zh'; current={id:'p',revision:3,subtitle_sha256:'sub',jobs:[{kind:'proofread',id:'j',subtitle_sha256:'sub',status:'completed'}],info:{duration:9},cues:${JSON.stringify(proofRows.rows)}.map(c=>({...c,text:c.before}))};
+    const data={...${JSON.stringify(proofRows)},total:8,matched_current_count:2,no_replacement_count:1,protected_manual_count:3};
+    const apply=(d)=>{proofState={...checkProof(d,current),key:proofKey(current,current.jobs[0])};updateProofControls();};apply(data);`);
+  const line=v.elements.get('proofCoverage');assert.ok(!line.hidden);
+  assert.match(line.textContent,/8.*1.*2.*3/);assert.match(line.textContent,/不是错词率/);
+  for(const locale of Object.keys(dict)){
+    assert.ok(dict[locale].why_keyword_cue_timing && dict[locale].why_keyword_cue_timing!==dict[locale].why_keyword_outside_cut);
+    for(const slot of ['total','none','same','manual'])assert.ok(dict[locale].proof_coverage.includes('{'+slot+'}'));
+  }
+  for(const expr of ['{...data,matched_current_count:undefined}','{...data,no_replacement_count:-1}','{...data,protected_manual_count:7}']){
+    v.run('apply('+expr+')');assert.ok(line.hidden);assert.equal(line.textContent,'');assert.ok(!v.elements.get('proofApply').hidden);
+  }
+  v.run("apply(data);current.jobs[0].status='running';updateProofControls()");assert.ok(line.hidden);
+});
 test('proofreading selects only safe rows and rejects stale, forged, repeated and unaligned suggestions',()=>{
   const v=ui(); v.run(`current={id:'p',revision:3,info:{duration:9},cues:${JSON.stringify(proofRows.rows)}.map(r=>({...r,text:r.before}))};
    const report=${JSON.stringify(proofRows)}`);
@@ -398,4 +414,35 @@ test('R01 full-preview route and preserved contiguous source opening display the
   assert.ok(v.run("candidateHref(current.id, report.job_id, primaryPick(report).chapter_id).endsWith('/R01')"));
   const lines=v.elements.get('primaryBrief').children.map(n=>n.textContent);
   assert.ok(lines.includes('Continuous source statement; no moved hook compared.'));assert.ok(!lines.includes('opening_no_safe_move'));
+});
+
+test('candidate contents stay in the local page, never in its browser tab title',()=>{
+  const v=ui();put(v,record);v.run(`const choice=report.chapters[1];choice.title='PRIVATE_SYNTHETIC_TOPIC';
+    current.name='PRIVATE_SYNTHETIC_FILE.mp4';current.cues=[];
+    detailChoice={choice,rank:0};activePreview={draft:{scenes:[]},track:{source:[],duration:2}};drawDetail();`);
+  assert.equal(v.elements.get('detailTitle').textContent,'PRIVATE_SYNTHETIC_TOPIC');
+  assert.equal(v.run('document.title'), '预览 · AutoClip');
+  v.run("choice.title='ANOTHER_SYNTHETIC_TOPIC';drawDetail()");assert.equal(v.run('document.title'),'预览 · AutoClip');
+});
+test('private text inputs and newly rendered source-cue editors opt out of browser spellchecking',()=>{
+  const html=readFileSync(path.join(__dirname,'../../backend/assets/local_captions/index.html'),'utf8');
+  for(const id of ['oneClickBrief','terms','search','smartStart','smartEnd']){
+    const tag=html.match(new RegExp('<(?:textarea|input)\\b[^>]*\\bid="'+id+'"[^>]*>'))?.[0];
+    assert.match(tag||'',/\bspellcheck="false"/,id);
+  }
+  const v=ui();v.run(`$('search').value='';$('clipStudio').hidden=true;
+    const make=document.createElement; document.createElement=tag=>{const e=make(tag);e.setAttribute=(k,v)=>{e[k]=v};return e;};
+    current={cues:[{id:'c0',start:0,end:2,text:'Synthetic company'}]};drawCues();`);
+  assert.equal(v.elements.get('cueList').children[0].children[1].spellcheck,false);
+});
+
+test('one-click generated audio proof is readable like an independent proof but a plain analysis never is',()=>{
+ const v=ui(),pid='e'.repeat(32),jid='a'.repeat(32),token='f'.repeat(64);
+ v.run(`current={id:'${pid}',revision:3,subtitle_sha256:'sub',jobs:[{id:'${jid}',kind:'analyze',one_click:true,
+  hearing_policy:'opening_claim_v1',status:'completed',source_proof_checksum:'${token}',subtitle_sha256:'sub'}]};`);
+ assert.equal(v.run('latestProof(current).id'),jid);
+ assert.equal(v.run(`exactProofJob('${pid}','${jid}').id`),jid);
+ for(const patch of ["{source_proof_checksum:'bad'}","{status:'running'}","{rehear_from:'another'}","{hearing_policy:'old'}"]){
+   assert.equal(v.run("proofCarrier({...current.jobs[0],..."+patch+"})"),false);
+ }
 });

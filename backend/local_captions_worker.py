@@ -19,6 +19,7 @@ def main():
     task = json.loads(task_path.read_text())
     data, job = task['project'], task['job']
     result = {'status': 'failed', 'error': 'worker_failed'}
+    source_proof_summary = None
 
     def no_connections(event, args):
         if event == 'socket.connect' and not (job['kind'] == 'analyze' and
@@ -91,6 +92,10 @@ def main():
             # New one-click jobs read the current corrected words afresh. Historical manual analysis
             # may still reuse neutral readings when the private cache verifies exact source and revision.
             prior_reading = None if require_hearing else find_prior_reading(project, data, job['id'], task['scope'])
+            from backend.services.one_click_source_proof import prepare_source_proof,annotate_source_reading,find_source_proof
+            # Finish the full audio pass before even starting the text model, not after final ranking.
+            with project_cancellation.bind(data['id']):
+                source_proof,source_proof_summary=prepare_source_proof(project,data,job,task,project_cancellation.run,progress)
             with local_model(task_path.parent / 'model-runtime.log') as call:
                 reserve = []
                 retry = job.get('rehear_from')
@@ -100,7 +105,7 @@ def main():
                     from backend.services.editorial_rehear import failed_field
                     locked = failed_field(project, data, retry)
                 chapters = locked or task.get('polish_input') or select_edits(data['cues'], task['scope'], data['info']['duration'],
-                                        grounded_calls(call, data['cues']), measure, progress, prior_reading=prior_reading,
+                                        grounded_calls(annotate_source_reading(call,source_proof), data['cues']), measure, progress, prior_reading=prior_reading,
                                         editing_request=job.get('editing_request'),
                                         reserve_callback=reserve.append if require_hearing else None)
                 from backend.services.editorial_polish import polish_report
@@ -130,16 +135,17 @@ def main():
                     else:
                         chapters = polish(chapters)
                     if (require_hearing and not chapters['hearing_summary']['qualified']
+                            and chapters['hearing_summary']['attempted'] and chapters['chapters']
                             and not chapters.get('acoustic_passage_review')):
-                        proof_job=next((q for q in reversed(data.get('jobs',[]))
-                            if q.get('kind')=='proofread' and q.get('status')=='completed'
-                            and q.get('subtitle_sha256')==data['subtitle_sha256']),None)
-                        if proof_job:
-                            from backend.services.caption_proof_workspace import read_proof
+                        # Locked retries may reuse a completed proof, but never generate a full proof here.
+                        if source_proof_summary:
+                            proof,proof_jid=source_proof,source_proof_summary['proof_job']
+                        else:
+                            proof,proof_jid=find_source_proof(project,data)
+                        if proof is not None:
                             from backend.services.editorial_stable_passages import propose_stable_passages
                             from backend.services.editorial_preselection import finish_preselection
                             from backend.services.editorial_review_batches import review_batches
-                            proof=read_proof(project,data,proof_job['id'])
                             fresh=propose_stable_passages(chapters,data,proof,call,measure,progress)
                             if fresh['chapters']:
                                 prior=chapters
@@ -147,7 +153,7 @@ def main():
                                 # Every inherited cut failed. The sealed comparison covers exactly the
                                 # qualified fresh field; retain all previous failures for inspection.
                                 chapters=review_batches(prior,[lambda:audited],lambda batch:batch)
-                            chapters['acoustic_passage_review']={'proof_job':proof_job['id'],
+                            chapters['acoustic_passage_review']={'proof_job':proof_jid,
                                 'new_candidates':len(fresh['chapters'])}
                     if require_hearing:
                         chapters['hearing_model']=job.get('hearing_model','small')
@@ -169,6 +175,8 @@ def main():
                                 term_review(task_path.parent,data,job['id'],winner['id'],final,video,project_cancellation.run)
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
+            if source_proof_summary:
+                chapters['source_acoustic_review']=source_proof_summary
             atomic(task_path.parent / 'chapters.json', chapters)
         else:
             if digest(subtitle) != data['subtitle_sha256']:
@@ -190,6 +198,8 @@ def main():
         if digest(video) != data['source_sha256']:
             raise CaptionError('source_changed')
         result = {'status': 'completed', 'seconds': round(time.monotonic() - started, 3)}
+        if source_proof_summary and source_proof_summary['mode']=='generated':
+            result['source_proof_checksum']=source_proof_summary['checksum']
     except BaseException as error:
         result = {'status': 'failed', 'error': error.code if isinstance(error, CaptionError) else 'worker_failed',
                   'error_type': type(error).__name__, 'seconds': round(time.monotonic() - started, 3)}

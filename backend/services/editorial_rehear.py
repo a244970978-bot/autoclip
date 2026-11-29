@@ -39,7 +39,7 @@ def failed_field(project, data, jid):
                 checked+=1
             cleaned.append({k:v for k,v in c.items() if k!='preselection_review'})
         if checked!=report['hearing_summary']['attempted'] or not checked:raise ValueError
-        fresh={k:v for k,v in report.items() if k not in ('primary_pick','final_review','hearing_summary','previewable','recommended')}
+        fresh={k:v for k,v in report.items() if k not in ('primary_pick','final_review','hearing_summary','previewable','recommended','source_acoustic_review')}
         return dict(fresh,chapters=cleaned,reheard_from=jid,recommended=None)
     except (KeyError,ValueError,TypeError,IndexError,AttributeError,StopIteration,OSError,RecursionError) as error:
         raise CaptionError('revision_conflict') from error

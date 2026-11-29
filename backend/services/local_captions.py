@@ -540,6 +540,12 @@ class CaptionWorkspace:
                     self.finish_transcript(data, self.path(pid) / 'raw/input.srt')
                 if job['kind'] in ('analyze','proofread'):
                     job['subtitle_sha256'] = data['subtitle_sha256']
+                if 'source_proof_checksum' in result:
+                    checksum=result['source_proof_checksum']
+                    if (job['kind']!='analyze' or job.get('one_click') is not True or job.get('rehear_from')
+                        or job.get('hearing_policy')!='opening_claim_v1' or not isinstance(checksum,str) or not re.fullmatch(r'[a-f0-9]{64}',checksum)):
+                        raise CaptionError('revision_conflict')
+                    job['source_proof_checksum']=checksum
                 job.update(status='completed', seconds=result['seconds'])
                 if job['kind'] == 'transcribe' and job.get('one_click'):
                     self._continue_one_click(data, job)
