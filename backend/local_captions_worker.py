@@ -20,6 +20,7 @@ def main():
     data, job = task['project'], task['job']
     result = {'status': 'failed', 'error': 'worker_failed'}
     source_proof_summary = None
+    proof_checksum = None
 
     def no_connections(event, args):
         if event == 'socket.connect' and not (job['kind'] == 'analyze' and
@@ -65,13 +66,15 @@ def main():
             from backend.services.caption_term_review import vocabulary
             if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
             terms,_=vocabulary(project/'metadata')
+            model=job.get('proof_model','small')
             with project_cancellation.bind(data['id']):
-                result=build_revision(video,data,project_cancellation.run,terms=terms,
+                result=build_revision(video,data,project_cancellation.run,terms=terms,model_name=model,
                     progress=lambda done,total:atomic(task_path.parent/'progress.json',
                         {'phase':'proofread','done':done,'total':total}))
-            if not valid_revision(result,data) or digest(subtitle)!=data['subtitle_sha256']:
+            if not valid_revision(result,data,expected_model=model) or digest(subtitle)!=data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             atomic(task_path.parent/'acoustic-revision.json',result)
+            if model=='large-v3':proof_checksum=result['checksum']
         elif job['kind'] == 'analyze':
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
@@ -198,6 +201,7 @@ def main():
         if digest(video) != data['source_sha256']:
             raise CaptionError('source_changed')
         result = {'status': 'completed', 'seconds': round(time.monotonic() - started, 3)}
+        if proof_checksum is not None:result['proof_checksum']=proof_checksum
         if source_proof_summary and source_proof_summary['mode']=='generated':
             result['source_proof_checksum']=source_proof_summary['checksum']
     except BaseException as error:

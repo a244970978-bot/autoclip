@@ -329,6 +329,41 @@ test('per-anchor hearing failures are distinguished without manufacturing a keyw
 const proofRows={revision:3,total:3,suggested_count:1,review_count:1,rows:[
   {id:'c1',before:'二十',after:'20',kind:'safe',start:1,end:2},
   {id:'c2',before:'A synthetic noun',after:'Alternative noun',kind:'review',start:3,end:5}]};
+test('optional full-track model checks presence only on opening; missing, duplicate, unexpected, or stale responses cannot select it',async()=>{
+  const v=ui();v.run(`current={id:'p',jobs:[]};$('editor').open=true;
+    const opts=$('proofModelDetails'),box=$('proofLarge'),calls=[];let reply={models:[]};
+    api=async(...args)=>{calls.push(args);return reply};`);
+  await v.run('proofModelDisclosure()');assert.equal(v.run('calls.length'),0);
+  for(const expr of [
+    "[{name:'large-v3',state:'not_prepared'}]","[{name:'large-v3',state:'invalid'}]",
+    "[{name:'remote',state:'present_unverified'}]","[{name:'large-v3',state:'downloadable'}]",
+    "[{name:'large-v3',state:'not_prepared'},{name:'large-v3',state:'present_unverified'}]"]){
+    await v.run(`opts.open=true;reply={models:${expr}}; proofModelDisclosure()`);
+    assert.ok(v.run("box.disabled && !box.checked")); assert.ok(v.run("calls.at(-1)[0]==='/api/proofread/models' && calls.at(-1)[2]==='GET'"));
+  }
+  await v.run("reply={models:[{name:'large-v3',state:'present_unverified'}]};proofModelDisclosure()");
+  assert.ok(v.run("!box.disabled && !box.checked && $('proofModelStatus').textContent==='proof_model_check_on_start'"));
+  v.run("box.checked=true;let resolve;api=()=>new Promise(r=>{resolve=r});proofModelDisclosure();opts.open=false;proofModelDisclosure();resolve(reply);");
+  await Promise.resolve();assert.ok(v.run("box.disabled && !box.checked"));
+});
+test('explicit proofreading selection invokes only its local job and never upgrades, falls back, copies, or exports',async()=>{
+  const v=ui();v.run(`current={id:'p',jobs:[]};$('editor').open=true;const box=$('proofLarge'),opt=$('proofModelDetails'),calls=[];let failLarge=false;
+    api=async(path,body,method)=>{calls.push([path,method||'POST',body]);if(path==='/api/proofread/models')return {models:[{name:'large-v3',state:'present_unverified'}]};
+      if(!method && failLarge)throw new Error('model_changed');return current};
+    updateJobs=()=>{};`);
+  await v.run("proofJob()");assert.deepEqual(JSON.parse(v.run("JSON.stringify(calls)")),[['/api/projects/p/proofread','POST',{}],['/api/projects/p','GET',null]]);
+  await v.run("calls.length=0;opt.open=true;proofModelDisclosure()");await v.run("calls.length=0;box.checked=true;failLarge=true;proofJob()");
+  assert.deepEqual(JSON.parse(v.run("JSON.stringify(calls)")),[['/api/projects/p/proofread?model_name=large-v3','POST',{}]]);
+  assert.ok(v.run("box.disabled && !box.checked && $('editorError').textContent==='proof_model_unconfirmed'"));
+  await v.run('calls.length=0;box.checked=true;proofJob()');assert.equal(v.run('calls.length'),0);
+});
+test('completed reports name only their bound proofreading model; default legacy remains supported',()=>{
+  const v=ui();assert.equal(v.run("proofUsedName({}, {kind:'proofread'})"),'Whisper small');
+  assert.equal(v.run("proofUsedName({model_name:'large-v3'}, {kind:'proofread',proof_model:'large-v3'})"),'Whisper large-v3');
+  for(const [report,job] of [[{model_name:'remote'},{}],[{model_name:'small'},{proof_model:'large-v3'}],[{},{proof_model:'large-v3'}],[{model_name:'large-v3'},{}]]){
+    assert.equal(v.run('proofUsedName('+JSON.stringify(report)+','+JSON.stringify(job)+')'),'');
+  }
+});
 test('audit coverage is displayed only for a completed current report with balanced optional counts',()=>{
   const v=ui(),dict=JSON.parse(readFileSync(path.join(__dirname,'../../backend/assets/local_captions/locales.json'),'utf8'));
   v.run(`messages=${JSON.stringify(dict)};language='zh'; current={id:'p',revision:3,subtitle_sha256:'sub',jobs:[{kind:'proofread',id:'j',subtitle_sha256:'sub',status:'completed'}],info:{duration:9},cues:${JSON.stringify(proofRows.rows)}.map(c=>({...c,text:c.before}))};

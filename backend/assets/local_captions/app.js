@@ -69,7 +69,7 @@ async function loadProject(pid) {
     $('oneClickBrief').value = briefDrafts.get(pid) || '';
   }
   current = project; requestedPick = null; frameDirty = false; lexChanged = false;
-  clearProof();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
+  clearProof();closeProofModels();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
   startingOneClick = false; oneClickRequest = null; oneClickResult = null; activePreview = null; previewRequest = null;
   approvalTarget = null; detailChoice = null; drawCandidateChoices();
   chapterState = null; chapterKey = null; $('smartStart').value = ''; $('smartEnd').value = '';
@@ -1003,6 +1003,32 @@ async function importFile(file) {
 }
 // Suggestions are session-local. Edits only ever target a new project via the selected IDs.
 let proofPin=null, proofState=null, proofLoading=null, proofWrite=null, proofSelectionDirty=false, proofListen=0;
+let proofModelTicket=0,proofLargeState='';
+function closeProofModels(){
+  ++proofModelTicket;proofLargeState='';$('proofLarge').checked=false;$('proofLarge').disabled=true;
+  $('proofModelDetails').open=false;$('proofModelStatus').textContent='';
+}
+async function proofModelDisclosure(){
+  const ticket=++proofModelTicket,pid=current?.id;
+  proofLargeState='';$('proofLarge').checked=false;$('proofLarge').disabled=true;$('proofModelStatus').textContent='';
+  if(!pid || !$('editor').open || !$('proofModelDetails').open)return;
+  const valid=()=>ticket===proofModelTicket && current?.id===pid && $('editor').open && $('proofModelDetails').open;
+  $('proofModelStatus').textContent=t('加载中');
+  try{
+    const result=await api('/api/proofread/models',null,'GET');
+    if(!valid())return;
+    const matches=Array.isArray(result?.models)?result.models.filter(m=>m?.name==='large-v3'):[];
+    const value=matches.length===1?matches[0].state:'';
+    proofLargeState=value==='present_unverified'||value==='not_prepared'?value:'unconfirmed';
+  }catch{if(!valid())return;proofLargeState='unconfirmed';}
+  updateProofControls();
+}
+function proofUsedName(record,job){
+  // An older local proof without either field predates model selection and used small.
+  const actual=record.model_name===undefined && job.proof_model===undefined?'small':record.model_name;
+  const target=job.proof_model===undefined?'small':job.proof_model;
+  return (actual==='small'||actual==='large-v3') && target===actual?'Whisper '+actual:'';
+}
 const proofKey=(project,job)=>JSON.stringify([project.id,project.revision,project.subtitle_sha256,job.id]);
 function proofCarrier(j){return j.kind==='proofread' || (j.kind==='analyze' && j.one_click===true && !j.rehear_from &&
   j.status==='completed' && j.hearing_policy==='opening_claim_v1' && /^[a-f0-9]{64}$/.test(j.source_proof_checksum??''));}
@@ -1108,6 +1134,14 @@ function updateProofControls(){
   const ready=!!(pinnedOK && s?.data && j?.status==='completed' && s.key===proofKey(current,j));
   const editing=dirty || editorDirty || frameDirty || lexChanged;
   $('proofStart').disabled=!!active || !!proofWrite || editing || proofSelectionDirty;
+  const opted=$('proofModelDetails').open && proofLargeState==='present_unverified';
+  $('proofLarge').disabled=!opted || !!active || !!proofWrite || editing || proofSelectionDirty;
+  if(proofLargeState && $('proofModelDetails').open){
+    $('proofModelStatus').textContent=t(opted?'proof_model_check_on_start':proofLargeState==='not_prepared'?'proof_model_missing':'proof_model_unconfirmed');
+  }
+  $('proofStart').textContent=t('proof_run')+(opted && $('proofLarge').checked?' · large-v3':'');
+  const used=ready?proofUsedName(s.data,j):'';
+  $('proofUsedModel').hidden=!used;$('proofUsedModel').textContent=used?t('proof_model_used')+' · '+used:'';
   $('proofStop').hidden=!j || !isActive(j);$('proofStop').disabled=!!proofWrite;
   $('proofApply').hidden=!ready||!s.data.rows.length;
   $('proofApply').disabled=!ready||!s.selected?.size||!!active||!!proofWrite||editing;
@@ -1145,13 +1179,21 @@ async function proofJob(cancel=false){
   if(!current||proofWrite||!$('editor').open)return;
   const pid=current.id,load=projectLoad,active=current.jobs.find(isActive);
   if(cancel?active?.kind!=='proofread':!!active||hasChanges())return;
+  const large=!cancel && $('proofLarge').checked;
+  if(large && (!$('proofModelDetails').open || proofLargeState!=='present_unverified' || $('proofLarge').disabled))return;
   releaseProofLink();proofWrite={};updateProofControls();
   try{
     if(cancel)await api('/api/projects/'+pid+'/jobs/'+active.id+'/cancel',{});
-    else await api('/api/projects/'+pid+'/proofread',{});
+    else {await api('/api/projects/'+pid+'/proofread'+(large?'?model_name=large-v3':''),{});
+      if(load===projectLoad)closeProofModels();}
     const fresh=await api('/api/projects/'+pid,null,'GET');
     if(load===projectLoad){current=fresh;updateJobs();}
-  }catch(e){if(load===projectLoad)$('editorError').textContent=friendly(e.message);}
+  }catch(e){if(load===projectLoad){
+    if(large && ['model_changed','model_unavailable'].includes(e.message)){
+      ++proofModelTicket;proofLargeState=e.message==='model_unavailable'?'not_prepared':'unconfirmed';
+      $('proofLarge').checked=false;$('editorError').textContent=t(proofLargeState==='not_prepared'?'proof_model_missing':'proof_model_unconfirmed');
+    }else $('editorError').textContent=friendly(e.message);
+  }}
   finally{proofWrite=null;updateProofControls();}
 }
 async function createProofCopy(){
@@ -1363,7 +1405,9 @@ async function start() {
     } catch(e) { $('editorError').textContent=friendly(e.message); }
   };
   $('closeEditor').onclick = closeEditor;
-  $('editor').addEventListener('close',()=>{stopProofAudio();proofLoading=null;});
+  $('editor').addEventListener('close',()=>{stopProofAudio();proofLoading=null;closeProofModels();});
+  $('proofModelDetails').ontoggle=proofModelDisclosure;
+  $('proofPanel').ontoggle=()=>{if(!$('proofPanel').open)closeProofModels();};
   $('proofStart').onclick=()=>proofJob();
   $('proofStop').onclick=()=>proofJob(true);
   $('proofApply').onclick=createProofCopy;

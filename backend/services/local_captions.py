@@ -353,10 +353,10 @@ class CaptionWorkspace:
         return caption_track(data['cues'],data['draft'],data['info'],data.get('caption_timing',{}).get('fixes',[]),
                              term_fixes=data.get('caption_terms',{}).get('fixes',[]))
 
-    def start_job(self, pid, kind, *, plan_hash=None, approved=False, scope=None):
+    def start_job(self, pid, kind, *, plan_hash=None, approved=False, scope=None, proof_model='small'):
         with self.lock:
             self.idle()
-            return self._enqueue(self.load(pid), kind, plan_hash=plan_hash, approved=approved, scope=scope)
+            return self._enqueue(self.load(pid), kind, plan_hash=plan_hash, approved=approved, scope=scope,proof_model=proof_model)
 
     def one_click(self, pid, *, brief=''):
         """Prepare selectable previews, never a saved draft, approval or render."""
@@ -411,7 +411,7 @@ class CaptionWorkspace:
                                  polish_input=dict(report, chapters=initial), editing_request=report.get('editing_request'))
 
     def _enqueue(self, data, kind, *, plan_hash=None, approved=False, scope=None,
-                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small'):
+                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small', proof_model='small'):
         """Queue with self.lock held. A continuation and its link are persisted together."""
         self.idle()
         pid = data['id']
@@ -432,6 +432,11 @@ class CaptionWorkspace:
             scope = (a, b)
         if kind == 'proofread' and (not data['cues'] or data['status'] != 'ready'):
             raise CaptionError('analysis_no_cues')
+        if proof_model!='small':
+            if kind!='proofread' or proof_model!='large-v3':raise CaptionError('model_unavailable')
+            from backend.services.local_hearing_model import verify_large_v3
+            # Explicit action only. Missing or wrong bundle stops before a job can enter the queue.
+            verify_large_v3()
         if kind not in ('render', 'transcribe', 'analyze','proofread'):
             raise CaptionError('invalid_job')
         if kind=='render' and 'caption_terms' in data:
@@ -442,6 +447,7 @@ class CaptionWorkspace:
         track = self.saved_track(data) if kind=='render' else None
         self.space(max(256 * 1024**2, int(track['duration'] * 8 * 1024**2)) if track else 512 * 1024**2)
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
+        if kind=='proofread' and proof_model!='small':job['proof_model']=proof_model
         if one_click:
             job['one_click'] = True
             if rehear_from is not None:
@@ -540,6 +546,11 @@ class CaptionWorkspace:
                     self.finish_transcript(data, self.path(pid) / 'raw/input.srt')
                 if job['kind'] in ('analyze','proofread'):
                     job['subtitle_sha256'] = data['subtitle_sha256']
+                if job['kind']=='proofread' and job.get('proof_model','small')=='large-v3':
+                    checksum=result.get('proof_checksum')
+                    if not isinstance(checksum,str) or not re.fullmatch(r'[a-f0-9]{64}',checksum):
+                        raise CaptionError('revision_conflict')
+                    job['proof_checksum']=checksum
                 if 'source_proof_checksum' in result:
                     checksum=result['source_proof_checksum']
                     if (job['kind']!='analyze' or job.get('one_click') is not True or job.get('rehear_from')

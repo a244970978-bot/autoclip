@@ -17,6 +17,22 @@ from backend.services.local_captions import CaptionError, digest
 
 VERSION = 'source_acoustic_revision_1'
 MODEL = 'whisper_small_local_two_contexts'
+# Version 1 = the historical pinned small pipeline. Never rewrite a v1 receipt in place.
+MODEL_REVISIONS = {'small': '536b0662742c02347bc0e980a01041f333bce120',
+                   'large-v3': 'edaa852ec7e145841d8ffdb056a99866b5f0a478'}
+LARGE_MODEL = 'whisper_large_v3_local_two_contexts'
+LARGE_VERSION = 'source_acoustic_revision_2'
+
+
+def model_binding(name):
+    if name == 'small':
+        return {'version': VERSION, 'model': MODEL}
+    if name == 'large-v3':
+        return {'version': LARGE_VERSION, 'model': LARGE_MODEL,
+                'model_name': name, 'model_revision': MODEL_REVISIONS[name]}
+    raise CaptionError('model_unavailable')
+
+
 STATES = ('unchanged', 'protected_manual', 'review', 'proposed')
 EQUIVALENTS = {'其它': '其他', '帐单': '账单', '帐本': '账本', '帐户': '账户', '帐号': '账号'}
 CRITICAL = re.compile(r'[a-zA-Z0-9+%‰￥¥$零〇一二两三四五六七八九十百千万亿兆负正不没未非否无仅只必限条件]|'
@@ -36,7 +52,7 @@ def _form(t):
     return ''.join(c for c in t if c.isalnum() or c in '%‰+-.$￥¥')
 
 
-def _binding(data):
+def _binding(data, model_name):
     rows, duration = data['cues'], data['info']['duration']
     if not _number(duration) or not 0 < duration <= 86400 or not rows or len(rows) > 120000:
         raise ValueError('invalid transcript scope')
@@ -50,7 +66,7 @@ def _binding(data):
             not isinstance(c['text'],str) or not c['text'] or len(c['text']) > 2000):
             raise ValueError('invalid source cue')
         ids.add(c['id']); last = c['start']
-    return {'version': VERSION, 'model': MODEL,
+    return {**model_binding(model_name),
             **{k: data[k] for k in ('source_sha256','subtitle_sha256')},
             'cue_hash': signature([[c['id'],c['start'],c['end'],c['text'],c.get('original_text',c['text'])]
                                    for c in rows])}
@@ -134,15 +150,15 @@ def _compare(cue, evidence, overlap, registered):
     return result('review','lexical_change_needs_listener')
 
 
-def build_revision(video,data,run,*,progress=None,terms=None,decoder=None,checkpoint=None):
+def build_revision(video,data,run,*,progress=None,terms=None,decoder=None,checkpoint=None,model_name='small'):
     """Return a report; never change media, original captions, or active project. progress(done,total).
     Optional checkpoint(done,total) is a write-only notification, not trusted text to resume from.
     decoder(window_start,window_end) is solely a synthetic test seam; production uses pinned Whisper.
     """
-    binding=_binding(data); duration=data['info']['duration']; cues=data['cues']
+    binding=_binding(data,model_name); duration=data['info']['duration']; cues=data['cues']
     path=Path(video)
     if not path.is_file() or digest(path)!=binding['source_sha256']:raise CaptionError('source_changed')
-    session=HearingSession(path,data,run,decoder=decoder,terms=terms)
+    session=HearingSession(path,data,run,decoder=decoder,terms=terms,model_name=model_name)
     bank=tuple(dict.fromkeys(_form(s) for s in session.terms if isinstance(s,str) and len(s)>=2))
     groups=windows(duration); todo=list(dict.fromkeys(groups[0]+groups[1]))
     reads={}; total=len(todo); nwords=0
@@ -171,10 +187,11 @@ def build_revision(video,data,run,*,progress=None,terms=None,decoder=None,checkp
     return report
 
 
-def valid_revision(receipt,data):
+def valid_revision(receipt,data,*,expected_model='small'):
     """Validate source text/times, planned grids, per-word evidence, allowed edits and totals."""
     try:
-        if not isinstance(receipt,dict) or any(receipt.get(k)!=v for k,v in _binding(data).items()):return False
+        if (not isinstance(receipt,dict) or any(receipt.get(k)!=v for k,v in _binding(data,expected_model).items())
+                or (expected_model=='small' and ('model_revision' in receipt or 'model_name' in receipt))):return False
         if receipt['checksum']!=signature({k:v for k,v in receipt.items() if k!='checksum'}):return False
         duration=data['info']['duration'];groups=windows(duration);total=len(set(groups[0]+groups[1]))
         cues=data['cues'];rows=receipt['rows']

@@ -10,7 +10,7 @@ from backend.services.local_captions import CaptionError
 
 ROOT=Path(__file__).resolve().parents[2]
 MANIFEST=ROOT/'docs/local-first/proposals/LARGE_V3_LOCAL_REHEAR.json'
-MANIFEST_SHA256='a8f058fa049e2cba0e9d63b25300131401d2b7da120692ec73b583a6aa87209b'
+MANIFEST_SHA256='7400b7448ef391c38594cc6fe98f94b02f613879bda9115ce24cf514dd58ec2a'
 RELATIVE=Path('.local/downloads/whisper-large-v3-ct2')
 
 
@@ -50,6 +50,24 @@ def _folder():
         folder=folder/part
         if folder.is_symlink():raise CaptionError('model_changed')
     return folder
+
+
+def large_v3_presence():
+    """Filesystem metadata only; do not load, hash or open model files from status polling."""
+    try:
+        folder=_folder()
+        if not folder.exists():return 'not_prepared'
+        if not folder.is_dir():return 'invalid'
+        files=proposal()['files']; names={p.name for p in folder.iterdir()}
+        if names-{f['name'] for f in files}:return 'invalid'
+        for f in files:
+            p=folder/f['name']
+            if p.name not in names:return 'not_prepared'
+            st=p.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_size!=f['bytes']:return 'invalid'
+        return 'present_unverified'
+    except (KeyError,TypeError,ValueError,OSError):
+        return 'invalid'
 
 
 def verify_large_v3():

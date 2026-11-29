@@ -99,8 +99,11 @@
 <dialog id="editor" aria-labelledby="editorTitle">
   <div class="dialog-head"><h2 id="editorTitle" data-t="full_transcript"></h2><button class="round-close" id="closeEditor" data-label="close_dialog">×</button></div>
   <p class="privacy" data-t="local_notice"></p><p id="editorError" class="error" role="alert"></p><details id="proofPanel" class="lexicon"><summary data-t="proof_heading"></summary><p class="privacy" data-t="proof_help"></p>
-  <div class="line-actions"><button id="proofStart" data-t="proof_run"></button><button id="proofStop" hidden data-t="取消"></button></div>
-  <p id="proofStatus" role="status"></p><p id="proofCoverage" class="privacy" hidden></p><ol id="proofRows"></ol><div id="proofPager" hidden><button id="proofPrev" data-label="prev_page">‹</button> <span id="proofPage"></span> <button id="proofNext" data-label="next_page">›</button></div>
+  <details id="proofModelDetails"><summary data-t="proof_model_options"></summary>
+    <label><input type="checkbox" id="proofLarge" disabled aria-describedby="proofModelStatus"><span data-t="proof_model_choice"></span></label>
+    <p id="proofModelStatus" class="privacy" role="status"></p>
+  </details><div class="line-actions"><button id="proofStart" data-t="proof_run"></button><button id="proofStop" hidden data-t="取消"></button></div>
+  <p id="proofStatus" role="status"></p><p id="proofUsedModel" class="privacy" hidden></p><p id="proofCoverage" class="privacy" hidden></p><ol id="proofRows"></ol><div id="proofPager" hidden><button id="proofPrev" data-label="prev_page">‹</button> <span id="proofPage"></span> <button id="proofNext" data-label="next_page">›</button></div>
   <button id="proofApply" hidden data-t="proof_copy"></button><audio id="proofAudio" preload="none" hidden></audio>
 </details><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" spellcheck="false" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" spellcheck="false" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>
   <div class="dialog-foot">

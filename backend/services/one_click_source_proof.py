@@ -12,7 +12,7 @@ def find_source_proof(project,data):
     seen=set()
     for j in reversed(data.get('jobs',[])):
         if not isinstance(j,dict) or not isinstance(j.get('id'),str) or not re.fullmatch(r'[a-f0-9]{32}',j['id']):continue
-        if (not proof_carrier(j) or j.get('status')!='completed' or j.get('subtitle_sha256')!=data['subtitle_sha256']
+        if (not proof_carrier(j) or j.get('proof_model','small')!='small' or j.get('status')!='completed' or j.get('subtitle_sha256')!=data['subtitle_sha256']
                 or j.get('id') in seen):continue
         jid=j['id'];seen.add(jid)
         try:return read_proof(project,data,jid),jid

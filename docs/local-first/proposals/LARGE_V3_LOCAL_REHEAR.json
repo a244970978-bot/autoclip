@@ -5,7 +5,7 @@
   "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
   "source": "https://huggingface.co",
   "local_directory": ".local/downloads/whisper-large-v3-ct2",
-  "purpose": "optional_local_preselection_relisten_only",
+  "purpose": "optional_explicit_local_candidate_relisten_or_full_transcript_comparison",
   "requires_explicit_download_approval": true,
   "files": [
     {

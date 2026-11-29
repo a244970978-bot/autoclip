@@ -43,7 +43,9 @@ def read_proof(project,data,jid):
             st=os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_REPORT:raise ValueError
             receipt=json.loads(f.read(MAX_REPORT+1))
-        if (not valid_revision(receipt,data) or (owner['kind']=='analyze' and
+        name=owner.get('proof_model','small') if owner['kind']=='proofread' else 'small'
+        if (not valid_revision(receipt,data,expected_model=name) or (name=='large-v3' and
+                receipt['checksum']!=owner.get('proof_checksum')) or (owner['kind']=='analyze' and
                 receipt['checksum']!=owner['source_proof_checksum'])):raise ValueError
         return receipt
     except (OSError,ValueError,TypeError,KeyError,RecursionError) as exc:
@@ -51,6 +53,9 @@ def read_proof(project,data,jid):
 
 
 def visible(receipt,data):
+    from backend.services.caption_acoustic_revision import MODEL_REVISIONS
+    # Production callers validate the job, receipt, model identity and exact source before projection.
+    model=receipt.get('model_name','small')
     options=[]
     for r in receipt['rows']:
         kind='safe' if r['status']=='proposed' else 'review'
@@ -67,7 +72,7 @@ def visible(receipt,data):
                                 after=after,kind=kind))
     rows=receipt['rows']
     selectable_review=sum(v['kind']=='review' for v in options)
-    return dict(revision=data['revision'],rows=options,total=len(rows),
+    return dict(revision=data['revision'],model_name=model,model_revision=MODEL_REVISIONS[model],rows=options,total=len(rows),
                 no_replacement_count=sum(r['status']=='review' for r in rows)-selectable_review,
                 matched_current_count=sum(r['status']=='unchanged' and r['reason']=='two_reads_agree' for r in rows),
                 protected_manual_count=sum(r['status']=='protected_manual' for r in rows),
@@ -81,7 +86,8 @@ def make_copy(ws,pid,jid,revision,ids):
         if revision!=data['revision'] or not isinstance(ids,list) or not ids or len(ids)!=len(set(ids)):
             raise CaptionError('revision_conflict')
         receipt=load_result(ws,data,jid)
-        opts={r['id']:r for r in visible(receipt,data)['rows']}
+        checked=visible(receipt,data)
+        opts={r['id']:r for r in checked['rows']}
         if any(i not in opts for i in ids):raise CaptionError('invalid_subtitles')
         chosen={i:opts[i] for i in ids}
         if any(len(r['after'])>2000 or any(x in r['after'] for x in ('\x00','\r','\n\n')) for r in chosen.values()):
@@ -100,7 +106,9 @@ def make_copy(ws,pid,jid,revision,ids):
             shutil.copyfile(original,target/'raw/asr-original.srt')
             new=copy.deepcopy(data)
             new.update(id=new_id,name=Path(data['name']).stem+'（听写校订副本）.mp4',jobs=[],plan_hash=None,
-                       acoustic_origin=dict(project=pid,job=jid,revision=revision,subtitle=data['subtitle_sha256']))
+                       acoustic_origin=dict(project=pid,job=jid,revision=revision,subtitle=data['subtitle_sha256'],
+                                           checksum=receipt['checksum'],model_name=checked['model_name'],
+                                           model_revision=checked['model_revision']))
             # Preserve both the unchanged parent revision and the selected edit ledger.
             ws.save_captions(new)
             new['revision']+=1

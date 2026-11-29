@@ -112,3 +112,8 @@ h1 { margin:.18em 0 .3em; font-size:clamp(26px,3.2vw,43px); letter-spacing:-.03e
 #proofRows li { padding:6px 0; border-top:1px solid var(--line); }
 #proofRows label { display:flex; gap:8px; align-items:center; }
 #proofRows p { margin:4px 0; white-space:pre-line; overflow-wrap:anywhere; }
+#proofModelDetails { margin:.5rem 0 1rem; color:var(--secondary); }
+#proofModelDetails summary { padding:.35rem 0; cursor:pointer; }
+#proofModelDetails label { display:flex; align-items:center; gap:.5rem; margin:.4rem 0; color:var(--ink); }
+#proofLarge { accent-color:var(--accent); }
+#proofModelStatus { margin:.3rem 0; }

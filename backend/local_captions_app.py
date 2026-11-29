@@ -53,6 +53,11 @@ class EditingBrief(BaseModel):
     brief: str = Field(default='', strict=True, max_length=MAX_BRIEF_LENGTH)
 
 
+class EmptyProofOptions(BaseModel):
+    # Versioned choice is a query enum. Never ignore a body asking for a different model.
+    model_config = ConfigDict(extra='forbid')
+
+
 class AcousticChoices(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=1)
@@ -176,9 +181,16 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     def one_click(pid: str, body: EditingBrief | None = None):
         return {'job': workspace.one_click(pid, brief=body.brief if body is not None else '')}
 
+    @app.get('/api/proofread/models')
+    def proof_models():
+        from backend.services.local_hearing_model import large_v3_presence
+        return {'models':[{'name':'small','state':'default'},{'name':'large-v3','state':large_v3_presence()}]}
+
     @app.post('/api/projects/{pid}/proofread')
-    def start_proofread(pid: str):
-        return {'job': workspace.start_job(pid,'proofread')}
+    def start_proofread(pid: str, request: Request, model_name: str = 'small', body: EmptyProofOptions | None = None):
+        if set(request.query_params)-{'model_name'} or len(request.query_params.getlist('model_name'))>1:
+            raise CaptionError('model_unavailable')
+        return {'job': workspace.start_job(pid,'proofread',proof_model=model_name)}
 
     @app.get('/api/projects/{pid}/proofread/{jid}')
     def acoustic_choices(pid: str, jid: str):
