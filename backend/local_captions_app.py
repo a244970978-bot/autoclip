@@ -146,6 +146,10 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784, *, showca
         html=(ASSETS/name).read_text()
         html,count=re.subn(r'<body(?=[\s>])','<body data-demo="1"',html,count=1)
         if count!=1:raise CaptionError('not_found')
+        if name=='index.html':
+            # Keep the feedback form visible as a feature, without inviting private text.
+            for field in ('feedbackWords','feedbackSend'):
+                html=html.replace('id="'+field+'"','id="'+field+'" disabled data-readonly',1)
         return Response(html,media_type='text/html')
 
     @app.get('/')

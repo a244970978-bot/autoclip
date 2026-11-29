@@ -38,3 +38,14 @@ def test_removed_candidate_deep_link_does_not_serve_preview(workspace,monkeypatc
     with TestClient(create_caption_app(workspace),base_url='http://127.0.0.1:19784',client=('127.0.0.1',4511)) as c:
         r=c.get('/api/projects/'+'a'*32+'/analysis/'+'b'*32+'/candidates/T01/preview')
         assert r.status_code==422 and r.json()['error']=='candidate_removed'
+
+def test_read_only_player_does_not_invite_a_private_feedback_message(workspace):
+    from html.parser import HTMLParser
+    class Fields(HTMLParser):
+        def __init__(self):super().__init__();self.items={}
+        def handle_starttag(self,tag,attrs):
+            a=dict(attrs)
+            if a.get('id') in ('feedbackWords','feedbackSend'):self.items[a['id']]=a
+    with TestClient(create_caption_app(workspace,showcase=True),base_url='http://127.0.0.1:19784',client=('127.0.0.1',4511)) as c:
+        parser=Fields();parser.feed(c.get('/?project='+'f'*32).text)
+        assert all('disabled' in parser.items[k] for k in ('feedbackWords','feedbackSend'))
