@@ -13,12 +13,22 @@ if(typeof document!=='undefined')(()=>{
   const text=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;return el;};
   const demo=document.body.dataset.demo==='1';
   document.body.classList.add('w-detail');
+  const languages=$('language'),localizeLanguages=()=>{
+    for(const o of languages.options)if(globalThis.BoardLanguages[o.value])o.textContent=globalThis.BoardLanguages[o.value];
+  };
+  localizeLanguages();new MutationObserver(localizeLanguages).observe(languages,{childList:true});
+  // Put the same feedback form beside the player; keep its IDs, handlers and versions.
+  const side=document.createElement('div');side.className='w-review-side';
+  const studio=$('clipStudio');
+  side.append($('feedbackBox'),$('clipAudit'));studio.append(side);
   const logo=document.createElement('img');logo.src='/assets/workbench-brand.png';logo.alt='齐论 AI';logo.width=126;logo.height=38;
   logo.onerror=()=>{logo.replaceWith(document.createTextNode('齐论 AI'));};
   $('home').replaceChildren(logo,text('span','AutoClip'));$('home').href='/workbench';
   const nav=document.createElement('div');nav.className='w-clipnav';
   const b=text('a','');b.href=back;const remove=text('button','');remove.type='button';remove.hidden=true;
-  nav.append(b,remove);$('detail').prepend(nav);
+  const stageLabel=text('span',''),step=text('b','04'),tools=document.createElement('div');stageLabel.className='w-detail-step';
+  const stepName=text('span','');stageLabel.append(step,stepName);tools.className='w-clip-tools';
+  tools.append($('detailAdjust'),remove);nav.append(b,stageLabel,tools);$('detail').prepend(nav);
   const banner=text('p','');banner.className='w-demolabel';if(demo)$('detail').prepend(banner);
   const modal=document.createElement('dialog');modal.className='w-reject';
   const head=document.createElement('div');head.className='dialog-head';const title=text('h2','');title.id='wRejectTitle';modal.setAttribute('aria-labelledby',title.id);
@@ -52,7 +62,7 @@ if(typeof document!=='undefined')(()=>{
     prefs.setAttribute('aria-label',tr('agentTitle'));line.setAttribute('aria-label',tr('agentCopy'));
   }
   toolsBox.addEventListener('toggle',agentLabels);
-  function labels(){agentLabels();b.textContent='← '+tr('clips');remove.textContent=title.textContent=tr('remove');why.textContent=tr('removeBody');yes.textContent=tr('confirm');close.setAttribute('aria-label',tr('close'));if(demo)banner.textContent=tr('demo');}
+  function labels(){agentLabels();b.textContent='← '+tr('clips');stepName.textContent=tr('watch');remove.textContent=title.textContent=tr('remove');why.textContent=tr('removeBody');yes.textContent=tr('confirm');close.setAttribute('aria-label',tr('close'));if(demo)banner.textContent=tr('demo');}
   labels();const observe=new MutationObserver(labels);observe.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
   remove.onclick=()=>{if(ready&&!busy&&!demo){modal.showModal();close.focus();}};
   modal.addEventListener('close',()=>{if(!busy)remove.focus();});

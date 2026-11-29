@@ -1,4 +1,5 @@
 // Local interface strings; no remote translation service.
+globalThis.BoardLanguages={zh:'简体中文','zh-TW':'繁體中文',en:'English',de:'Deutsch',es:'Español',fr:'Français',id:'Indonesia',ja:'日本語',ko:'한국어',pt:'Português',ru:'Русский',tr:'Türkçe',vi:'Tiếng Việt'};
 globalThis.BoardText = {
   "zh": {
     "studio": "本地剪辑工作室",
@@ -7,20 +8,20 @@ globalThis.BoardText = {
     "clips": "候选片段",
     "watch": "预览与修改",
     "private": "仅在本机处理",
-    "importLead": "每条长视频独立建项目。先放入素材，再告诉剪辑助手你想保留什么。",
+    "importLead": "选一条或多条长视频，让本机剪辑助手找出值得单独看的片段。",
     "queueLead": "每条长片单独排队；关闭页面不等于取消任务。",
-    "clipsLead": "先看标题、看点与推荐理由，选一条再播放。星级表示编辑推荐程度，不预测播放量。",
+    "clipsLead": "先看标题和看点，再打开一条预览。星级是编辑推荐，不是播放量预测。",
     "source": "长视频素材",
     "add": "添加长视频",
     "drop": "拖入或粘贴视频，也可多选。",
     "brief": "剪辑要求（选填）",
     "hint": "例如：选一个新观众能听懂、听完有收获的完整观点。",
     "format": "MP4 · H.264 / AAC · 每批最多 8 条，每条不超过 8 GiB",
-    "workflow": "剪辑顺序",
+    "workflow": "长片会怎样剪",
     "how1": "V3 转写全文，再按要求选题",
     "how2": "先剪顺正文，再比较哪种开头更自然",
     "how3": "剪完配简体字幕；认不准说话人就留同框",
-    "launch": "导入并开始处理",
+    "launch": "开始剪辑",
     "back": "返回",
     "open": "打开片段",
     "remove": "舍弃片段",
@@ -67,7 +68,8 @@ globalThis.BoardText = {
     "agentCopied": "已复制；尚未执行。",
     "demoProjects": "查看示例项目",
     "frameCheck": "核对说话人与取景",
-    "captionCheck": "剪后校听与字幕对齐"
+    "captionCheck": "剪后校听与字幕对齐",
+    "fileDetails": "格式与限制"
   },
   "en": {
     "studio": "Local editing studio",
@@ -136,7 +138,8 @@ globalThis.BoardText = {
     "agentCopied": "Copied; not executed.",
     "demoProjects": "View demo projects",
     "frameCheck": "Checking speaker and framing",
-    "captionCheck": "Checking edited audio and aligning subtitles"
+    "captionCheck": "Checking edited audio and aligning subtitles",
+    "fileDetails": "File requirements"
   },
   "zh-TW": {
     "studio": "本機剪輯工作室",
@@ -205,7 +208,8 @@ globalThis.BoardText = {
     "agentCopied": "已複製，尚未執行。",
     "demoProjects": "查看範例專案",
     "frameCheck": "核對說話者與取景",
-    "captionCheck": "剪輯後校聽與字幕對齊"
+    "captionCheck": "剪輯後校聽與字幕對齊",
+    "fileDetails": "格式與限制"
   },
   "ja": {
     "studio": "ローカル編集室",
@@ -274,7 +278,8 @@ globalThis.BoardText = {
     "agentCopied": "コピー済み。未実行です。",
     "demoProjects": "サンプルプロジェクトを見る",
     "frameCheck": "話者と構図を確認中",
-    "captionCheck": "編集後の音声確認と字幕の同期"
+    "captionCheck": "編集後の音声確認と字幕の同期",
+    "fileDetails": "形式と制限"
   },
   "de": {
     "studio": "Lokales Schnittstudio",
@@ -343,7 +348,8 @@ globalThis.BoardText = {
     "agentCopied": "Kopiert, nicht ausgeführt.",
     "demoProjects": "Beispielprojekte ansehen",
     "frameCheck": "Sprecher und Ausschnitt prüfen",
-    "captionCheck": "Ton nach dem Schnitt prüfen und Untertitel ausrichten"
+    "captionCheck": "Ton nach dem Schnitt prüfen und Untertitel ausrichten",
+    "fileDetails": "Dateiformat und Limits"
   },
   "fr": {
     "studio": "Studio de montage local",
@@ -412,7 +418,8 @@ globalThis.BoardText = {
     "agentCopied": "Copiée, non exécutée.",
     "demoProjects": "Voir les projets de démonstration",
     "frameCheck": "Vérification de la personne qui parle et du cadrage",
-    "captionCheck": "Vérification audio après montage et alignement des sous-titres"
+    "captionCheck": "Vérification audio après montage et alignement des sous-titres",
+    "fileDetails": "Format et limites"
   },
   "es": {
     "studio": "Estudio local",
@@ -481,7 +488,8 @@ globalThis.BoardText = {
     "agentCopied": "Copiada; no ejecutada.",
     "demoProjects": "Ver proyectos de ejemplo",
     "frameCheck": "Comprobando hablante y encuadre",
-    "captionCheck": "Revisando el audio y alineando los subtítulos tras el montaje"
+    "captionCheck": "Revisando el audio y alineando los subtítulos tras el montaje",
+    "fileDetails": "Formato y límites"
   },
   "pt": {
     "studio": "Estúdio local",
@@ -550,7 +558,8 @@ globalThis.BoardText = {
     "agentCopied": "Copiado; não executado.",
     "demoProjects": "Ver projetos de exemplo",
     "frameCheck": "Verificando quem fala e o enquadramento",
-    "captionCheck": "Verificando o áudio editado e alinhando as legendas"
+    "captionCheck": "Verificando o áudio editado e alinhando as legendas",
+    "fileDetails": "Formato e limites"
   },
   "ru": {
     "studio": "Локальная студия",
@@ -619,7 +628,8 @@ globalThis.BoardText = {
     "agentCopied": "Скопировано, не выполнено.",
     "demoProjects": "Посмотреть примеры проектов",
     "frameCheck": "Проверка говорящего и кадрирования",
-    "captionCheck": "Проверка звука и синхронизация субтитров после монтажа"
+    "captionCheck": "Проверка звука и синхронизация субтитров после монтажа",
+    "fileDetails": "Формат и ограничения"
   },
   "ko": {
     "studio": "로컬 편집실",
@@ -688,7 +698,8 @@ globalThis.BoardText = {
     "agentCopied": "복사됨 · 실행되지 않음",
     "demoProjects": "예시 프로젝트 보기",
     "frameCheck": "화자와 구도 확인 중",
-    "captionCheck": "편집 후 음성 확인 및 자막 정렬 중"
+    "captionCheck": "편집 후 음성 확인 및 자막 정렬 중",
+    "fileDetails": "형식 및 제한"
   },
   "id": {
     "studio": "Studio lokal",
@@ -757,7 +768,8 @@ globalThis.BoardText = {
     "agentCopied": "Disalin, belum dijalankan.",
     "demoProjects": "Lihat proyek contoh",
     "frameCheck": "Memeriksa pembicara dan bingkai",
-    "captionCheck": "Memeriksa audio hasil suntingan dan menyelaraskan takarir"
+    "captionCheck": "Memeriksa audio hasil suntingan dan menyelaraskan takarir",
+    "fileDetails": "Format dan batas"
   },
   "vi": {
     "studio": "Phòng dựng cục bộ",
@@ -826,7 +838,8 @@ globalThis.BoardText = {
     "agentCopied": "Đã sao chép, chưa chạy.",
     "demoProjects": "Xem dự án mẫu",
     "frameCheck": "Kiểm tra người nói và khung hình",
-    "captionCheck": "Kiểm tra âm thanh sau khi cắt và căn phụ đề"
+    "captionCheck": "Kiểm tra âm thanh sau khi cắt và căn phụ đề",
+    "fileDetails": "Định dạng và giới hạn"
   },
   "tr": {
     "studio": "Yerel kurgu stüdyosu",
@@ -895,6 +908,7 @@ globalThis.BoardText = {
     "agentCopied": "Kopyalandı, çalıştırılmadı.",
     "demoProjects": "Örnek projeleri aç",
     "frameCheck": "Konuşmacı ve kadraj kontrol ediliyor",
-    "captionCheck": "Kurgu sesi ve altyazı eşlemesi kontrol ediliyor"
+    "captionCheck": "Kurgu sesi ve altyazı eşlemesi kontrol ediliyor",
+    "fileDetails": "Biçim ve sınırlar"
   }
 };

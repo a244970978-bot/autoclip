@@ -23,6 +23,8 @@ test('all 13 supported dictionaries cover every new label without an English fal
  const ctx={};vm.runInNewContext(read('workbench-i18n.js'),ctx);const l=ctx.BoardText;
  assert.equal(Object.keys(l).length,13);for(const code of Object.keys(l))assert.deepEqual(Object.keys(l[code]).sort(),Object.keys(l.zh).sort());
  for(const code of Object.keys(l))if(code!=='en')assert.notEqual(l[code].import,l.en.import);
+ assert.deepEqual(Object.keys(ctx.BoardLanguages).sort(),Object.keys(l).sort());
+ for(const dict of Object.values(l))assert.ok(dict.fileDetails);
 });
 test('Codex handoff is a bounded adjustment for a single base candidate, never arbitrary text or a filesystem path',()=>{
  const ctx={};vm.runInNewContext(read('workbench-detail.js'),ctx);const f=ctx.BoardAgentCommand;
