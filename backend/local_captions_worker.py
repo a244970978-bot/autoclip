@@ -94,6 +94,13 @@ def main():
                         write_notes(task_path.parent, data, job['id'], winner, video, project_cancellation.run)
                         from backend.services.final_caption_alignment import build_review
                         build_review(task_path.parent,data,job['id'],winner,video,project_cancellation.run)
+                        if job.get('one_click'):
+                            from backend.services.caption_term_review import build_review as term_review
+                            from backend.services.postcut_framing import apply_framing
+                            base = CaptionWorkspace._preview_draft(data, chapters, winner)
+                            if base:
+                                final = apply_framing(task_path.parent,data,job['id'],winner,base)
+                                term_review(task_path.parent,data,job['id'],winner['id'],final,video,project_cancellation.run)
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             atomic(task_path.parent / 'chapters.json', chapters)

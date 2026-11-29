@@ -70,8 +70,8 @@ def parse_cues(path: Path, duration: float) -> list[dict]:
     return result
 
 
-def caption_track(cues, draft: dict, source_info: dict, fixes=()) -> dict:
-    """One final cut clock. Preserve original words; combine simultaneous captions for one display."""
+def caption_track(cues, draft: dict, source_info: dict, fixes=(), *, term_fixes=()) -> dict:
+    """One final cut clock; apply accepted spellings to this scene only, never to the source."""
     from backend.services.publish_export import slice_srt, subtitle_line_limit
     from backend.services.studio.models import Draft
     from backend.services.final_caption_alignment import cut_spec, offsets
@@ -83,6 +83,7 @@ def caption_track(cues, draft: dict, source_info: dict, fixes=()) -> dict:
     line_limit = subtitle_line_limit(width,height,d.subtitle_style)
     clock = offsets(cut_spec(draft['scenes']))
     corrections = {(n,k):(a,b) for n,k,a,b in fixes}
+    overlays = {(n,k):(before,after) for n,k,before,after in term_fixes}
     output, source = [], []
     for i,scene in enumerate(d.scenes):
         start,end = scene.start,scene.end
@@ -91,6 +92,11 @@ def caption_track(cues, draft: dict, source_info: dict, fixes=()) -> dict:
             if c['end']<=start or c['start']>=end:continue
             a,b = corrections.get((i,c['id']), (c['start'],c['end']))
             text = c['text']
+            if (i,c['id']) in overlays:
+                before,after = overlays.pop((i,c['id']))
+                if text != before:
+                    raise CaptionError('revision_conflict')
+                text = after
             if d.local_simplified:
                 from backend.services.local_emphasis import simplified
                 text = simplified(text)
@@ -116,6 +122,8 @@ def caption_track(cues, draft: dict, source_info: dict, fixes=()) -> dict:
                 if v is None: active.pop(k,None)
                 else: active[k]=v
             last=time
+    if overlays:
+        raise CaptionError('revision_conflict')
     return {'source':source,'output':output,'duration':clock[-1],'scene_offsets':clock,
             'enabled':d.subtitles,'width':width,'height':height}
 
@@ -258,6 +266,7 @@ class CaptionWorkspace:
         os.replace(tmp, target)
         data['subtitle_sha256'] = digest(target)
         data.pop('caption_timing',None)
+        data.pop('caption_terms',None)
         data['plan_hash'] = None
 
     def edit_captions(self, pid, revision, edits):
@@ -290,6 +299,7 @@ class CaptionWorkspace:
             # This entry never translates, generates narration/frames, or activates templates.
             draft = dict(draft)
             timing_token = draft.pop('timing_review',None)
+            term_token = draft.pop('term_review',None)
             d = Draft(id='captions', title='AutoClip', hook='', language='source', layout='fit',
                       original_audio=True, **draft)
             validate_scenes(d.scenes, data['info']['duration'])
@@ -307,13 +317,41 @@ class CaptionWorkspace:
                 saved_timing = {'token':timing_token,'fixes':review['fixes']}
             data['caption_timing'] = saved_timing
             data['draft'] = d.model_dump()
+            if term_token is None:
+                data.pop('caption_terms',None)
+            else:
+                data['caption_terms'] = self._term_snapshot(data, term_token)
             data['revision'] += 1
-            payload = {'source_sha256': data['source_sha256'], 'subtitle_sha256': data['subtitle_sha256'],
-                       'revision': data['revision'], 'draft': data['draft'], 'caption_timing': saved_timing}
-            data['plan_hash'] = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
-                                                         separators=(',', ':')).encode()).hexdigest()
+            data['plan_hash'] = self._plan_digest(data)
             self.put(data)
             return data
+
+    @staticmethod
+    def _plan_digest(data):
+        payload = {k:data[k] for k in ('source_sha256','subtitle_sha256','revision','draft','caption_timing')}
+        if 'caption_terms' in data:
+            payload['caption_terms'] = data['caption_terms']
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                                         separators=(',', ':')).encode()).hexdigest()
+
+    def _term_snapshot(self, data, value):
+        from backend.services.final_caption_alignment import TOKEN
+        from backend.services.caption_term_review import load_review
+        token = TOKEN.fullmatch(value) if isinstance(value,str) else None
+        if token:
+            jid,cid = token.groups()
+            matched,_ = self._analysis_result(data,jid)
+            if matched:
+                folder = self.path(data['id'])/'metadata'/('job-'+jid)
+                review = load_review(folder,data,jid,cid,data['draft']['scenes'])
+                if review and review['status']=='checked' and review['fixes'] and review['token']==value:
+                    return {'token':value,'fixes':review['fixes']}
+        raise CaptionError('revision_conflict')
+
+    @staticmethod
+    def saved_track(data):
+        return caption_track(data['cues'],data['draft'],data['info'],data.get('caption_timing',{}).get('fixes',[]),
+                             term_fixes=data.get('caption_terms',{}).get('fixes',[]))
 
     def start_job(self, pid, kind, *, plan_hash=None, approved=False, scope=None):
         with self.lock:
@@ -381,7 +419,12 @@ class CaptionWorkspace:
             scope = (a, b)
         if kind not in ('render', 'transcribe', 'analyze'):
             raise CaptionError('invalid_job')
-        track = caption_track(data['cues'], data['draft'], data['info'], data.get('caption_timing',{}).get('fixes',[])) if kind == 'render' else None
+        if kind=='render' and 'caption_terms' in data:
+            snapshot = data['caption_terms']
+            if (self._plan_digest(data)!=plan_hash or
+                    self._term_snapshot(data,snapshot.get('token'))!=snapshot):
+                raise CaptionError('revision_conflict')
+        track = self.saved_track(data) if kind=='render' else None
         self.space(max(256 * 1024**2, int(track['duration'] * 8 * 1024**2)) if track else 512 * 1024**2)
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
         if one_click:
@@ -740,6 +783,17 @@ class CaptionWorkspace:
                     aligned = load_review(sidecar.parent,data,jid,cid,draft['scenes']) if strict else None
                     audit = {'complete': bool(aligned), 'checked': aligned['checked'] if aligned else 0,
                              'aligned': len(aligned['fixes']) if aligned else 0}
+                    terms, term_fixes, term_audit = None, [], None
+                    if strict:
+                        from backend.services.caption_term_review import load_review as load_terms
+                        terms = load_terms(sidecar.parent,data,jid,cid,draft['scenes'])
+                        if terms and terms['status']=='checked':
+                            term_fixes = terms['fixes']
+                        rows = {v['id']:v for v in data['cues']}
+                        term_audit = {'status':terms['status'] if terms else 'not_checked',
+                                      'checked':terms['checked'] if terms else 0,'changed':len(term_fixes),
+                                      'sample':[{'start':rows[k]['start'],'end':rows[k]['end'],
+                                                 'before':before,'after':after} for _,k,before,after in term_fixes[:8]]}
                     comparison = {}
                     if sentence:
                         if director or composition or not strict or not aligned:
@@ -757,7 +811,9 @@ class CaptionWorkspace:
                         comparison = {'composition': proof}
                     return {**comparison, 'draft': draft, 'director':bool(director),'relisten':notes,'camera_review':camera_review,
                             'timing_review':aligned['token'] if aligned else None, 'timing_audit':audit,
-                            'track':caption_track(data['cues'], draft, data['info'], aligned['fixes'] if aligned else []),
+                            'term_review':terms['token'] if term_fixes else None, 'term_audit':term_audit,
+                            'track':caption_track(data['cues'], draft, data['info'], aligned['fixes'] if aligned else [],
+                                                  term_fixes=term_fixes),
                             'revision': data['revision'], 'job_id': jid, 'chapter_id': cid}
             raise CaptionError('not_found')
 

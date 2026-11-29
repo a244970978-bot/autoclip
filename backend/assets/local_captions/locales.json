@@ -168,7 +168,12 @@
     "opening_compared": "为什么选这个开头（已比较原开头和前置版）",
     "opening_no_safe_move": "保留原开头：没有通过复核的前置版可比。",
     "opening_comparison_unavailable": "保留原开头：未取得可靠的开头比较结果。",
-    "editor_no_pick": "这些片段可以预览，但没有一条通过本次首推复核。"
+    "editor_no_pick": "这些片段可以预览，但没有一条通过本次首推复核。",
+    "term_audit": "本片术语校听",
+    "term_applied": "已修正字幕处数：",
+    "term_none": "未发现可稳妥修正的词，不代表其它字幕都正确。",
+    "term_unavailable": "术语校听未完成，保留原字幕。",
+    "term_cut_changed": "改变剪序或速度将取消本版校词。保存新剪序并重新核对字幕？"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -339,7 +344,12 @@
     "opening_compared": "Neden bu giriş? (Özgün giriş ile öne alınan giriş karşılaştırıldı)",
     "opening_no_safe_move": "Özgün giriş korundu: Öne alınan girişlerden hiçbiri incelemeyi geçmedi.",
     "opening_comparison_unavailable": "Özgün giriş korundu: Giriş karşılaştırması kesin bir sonuç vermedi.",
-    "editor_no_pick": "Bu kurgular önizlenebilir ancak hiçbiri ilk öneri için yapılan incelemeyi geçmedi."
+    "editor_no_pick": "Bu kurgular önizlenebilir ancak hiçbiri ilk öneri için yapılan incelemeyi geçmedi.",
+    "term_audit": "Terim denetimi",
+    "term_applied": "Altyazı düzeltmeleri:",
+    "term_none": "Güvenilir düzeltme bulunamadı; başka hatalar olabilir.",
+    "term_unavailable": "Denetim yapılamadı; özgün altyazılar korundu.",
+    "term_cut_changed": "Kesitleri veya hızı değiştirmek düzeltmeleri sıfırlar. Kaydedip altyazıları yeniden denetlemek istiyor musunuz?"
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -510,7 +520,12 @@
     "opening_compared": "この冒頭を選んだ理由（元の冒頭と見せ場を先にした版を比較）",
     "opening_no_safe_move": "元の冒頭を使用：比較できる審査済みの前倒し版がありません。",
     "opening_comparison_unavailable": "元の冒頭を使用：冒頭の比較で確かな結果が得られませんでした。",
-    "editor_no_pick": "候補はプレビューできますが、今回の第一候補としての確認を通過したものはありません。"
+    "editor_no_pick": "候補はプレビューできますが、今回の第一候補としての確認を通過したものはありません。",
+    "term_audit": "用語の聞き直し",
+    "term_applied": "字幕の修正箇所：",
+    "term_none": "確実に直せる用語はありません。他の誤りがないとは限りません。",
+    "term_unavailable": "用語を確認できないため、元の字幕を保持します。",
+    "term_cut_changed": "カットや速度を変えると、この修正は解除されます。保存して字幕を再確認しますか？"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -681,7 +696,12 @@
     "opening_compared": "Warum dieser Einstieg (Original und vorgezogener Einstieg verglichen)",
     "opening_no_safe_move": "Originaleinstieg beibehalten: Keine umgestellte Version bestand die Prüfung.",
     "opening_comparison_unavailable": "Originaleinstieg beibehalten: Der Vergleich der Einstiege war nicht eindeutig.",
-    "editor_no_pick": "Eine Vorschau ist möglich, aber kein Schnitt bestand die Prüfung für die erste Empfehlung."
+    "editor_no_pick": "Eine Vorschau ist möglich, aber kein Schnitt bestand die Prüfung für die erste Empfehlung.",
+    "term_audit": "Begriffsprüfung",
+    "term_applied": "Korrigierte Untertitelstellen:",
+    "term_none": "Keine gesicherten Korrekturen. Weitere Fehler sind möglich.",
+    "term_unavailable": "Prüfung nicht verfügbar; die ursprünglichen Untertitel bleiben erhalten.",
+    "term_cut_changed": "Schnitt- oder Tempoänderungen setzen diese Korrekturen zurück. Speichern und Untertitel erneut prüfen?"
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -852,7 +872,12 @@
     "opening_compared": "Почему выбрано это начало (сравнили исходное начало и вариант с перестановкой)",
     "opening_no_safe_move": "Оставлено исходное начало: ни один вариант с перестановкой не прошёл проверку.",
     "opening_comparison_unavailable": "Оставлено исходное начало: сравнение не дало убедительного результата.",
-    "editor_no_pick": "Эти варианты можно посмотреть, но ни один не прошёл проверку для главной рекомендации."
+    "editor_no_pick": "Эти варианты можно посмотреть, но ни один не прошёл проверку для главной рекомендации.",
+    "term_audit": "Проверка терминов",
+    "term_applied": "Исправления в субтитрах:",
+    "term_none": "Надёжных исправлений нет; другие ошибки возможны.",
+    "term_unavailable": "Проверка недоступна; исходные субтитры сохранены.",
+    "term_cut_changed": "Смена монтажа или скорости сбросит исправления. Сохранить и проверить субтитры заново?"
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -1023,7 +1048,12 @@
     "opening_compared": "Por que esta abertura (comparadas a original e a reordenada)",
     "opening_no_safe_move": "Abertura original mantida: nenhuma versão reordenada passou na revisão.",
     "opening_comparison_unavailable": "Abertura original mantida: a comparação das aberturas não foi conclusiva.",
-    "editor_no_pick": "Estas edições têm prévia, mas nenhuma passou na revisão para a primeira recomendação."
+    "editor_no_pick": "Estas edições têm prévia, mas nenhuma passou na revisão para a primeira recomendação.",
+    "term_audit": "Revisão de termos",
+    "term_applied": "Correções nas legendas:",
+    "term_none": "Nenhuma correção segura; outros erros podem permanecer.",
+    "term_unavailable": "Revisão indisponível; as legendas originais foram mantidas.",
+    "term_cut_changed": "Mudar os cortes ou a velocidade descarta estas correções. Salvar e revisar as legendas novamente?"
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1194,7 +1224,12 @@
     "opening_compared": "Why this opening (original and reordered versions compared)",
     "opening_no_safe_move": "Original opening kept: no reordered version passed review for comparison.",
     "opening_comparison_unavailable": "Original opening kept: the opening comparison was inconclusive.",
-    "editor_no_pick": "These cuts can be previewed, but none passed the review for a top recommendation."
+    "editor_no_pick": "These cuts can be previewed, but none passed the review for a top recommendation.",
+    "term_audit": "Terminology review",
+    "term_applied": "Caption corrections:",
+    "term_none": "No supported corrections; other errors may remain.",
+    "term_unavailable": "Terminology review unavailable; original captions retained.",
+    "term_cut_changed": "Changing cuts or speed resets these corrections. Save the edit and review captions again?"
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -1365,7 +1400,12 @@
     "opening_compared": "Pourquoi cette ouverture (début original et passage avancé comparés)",
     "opening_no_safe_move": "Début original conservé : aucune version réordonnée n’a passé la vérification.",
     "opening_comparison_unavailable": "Début original conservé : la comparaison des ouvertures n’a pas été concluante.",
-    "editor_no_pick": "Ces montages peuvent être visionnés, mais aucun n’a passé la vérification pour être recommandé en premier."
+    "editor_no_pick": "Ces montages peuvent être visionnés, mais aucun n’a passé la vérification pour être recommandé en premier.",
+    "term_audit": "Vérification des termes",
+    "term_applied": "Corrections des sous-titres :",
+    "term_none": "Aucune correction assez sûre. Des erreurs peuvent subsister.",
+    "term_unavailable": "Vérification indisponible ; les sous-titres initiaux sont conservés.",
+    "term_cut_changed": "Changer le montage ou la vitesse annule ces corrections. Enregistrer et revérifier les sous-titres ?"
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -1536,7 +1576,12 @@
     "opening_compared": "이 도입부를 고른 이유 (원래 도입부와 핵심을 앞세운 버전 비교)",
     "opening_no_safe_move": "원래 도입부 유지: 검토를 통과한 재배치 버전이 없습니다.",
     "opening_comparison_unavailable": "원래 도입부 유지: 도입부 비교에서 확실한 결과를 얻지 못했습니다.",
-    "editor_no_pick": "미리보기는 가능하지만 이번 첫 추천 검토를 통과한 편집본은 없습니다."
+    "editor_no_pick": "미리보기는 가능하지만 이번 첫 추천 검토를 통과한 편집본은 없습니다.",
+    "term_audit": "용어 재확인",
+    "term_applied": "자막 수정 수:",
+    "term_none": "확실한 수정 사항이 없습니다. 다른 오류가 남아 있을 수 있습니다.",
+    "term_unavailable": "용어를 확인하지 못해 원래 자막을 유지합니다.",
+    "term_cut_changed": "편집 구간이나 속도를 바꾸면 수정 사항이 초기화됩니다. 저장하고 자막을 다시 확인할까요?"
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -1707,7 +1752,12 @@
     "opening_compared": "為什麼選這個開頭（已比較原開頭和前置版）",
     "opening_no_safe_move": "保留原開頭：沒有通過複核的前置版可供比較。",
     "opening_comparison_unavailable": "保留原開頭：未取得可靠的開頭比較結果。",
-    "editor_no_pick": "這些片段可以預覽，但沒有一條通過本次首推複核。"
+    "editor_no_pick": "這些片段可以預覽，但沒有一條通過本次首推複核。",
+    "term_audit": "本片術語校聽",
+    "term_applied": "已修正字幕處數：",
+    "term_none": "未發現可穩妥修正的詞，不代表其他字幕都正確。",
+    "term_unavailable": "術語校聽未完成，保留原字幕。",
+    "term_cut_changed": "變更剪序或速度將取消本版校詞。儲存新剪序並重新核對字幕？"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -1878,7 +1928,12 @@
     "opening_compared": "Lý do chọn phần mở đầu này (đã so sánh bản gốc với bản đưa ý chính lên đầu)",
     "opening_no_safe_move": "Giữ mở đầu gốc: không có bản đổi thứ tự nào vượt qua bước kiểm tra.",
     "opening_comparison_unavailable": "Giữ mở đầu gốc: việc so sánh hai cách mở đầu chưa cho kết quả đáng tin cậy.",
-    "editor_no_pick": "Có thể xem trước các bản dựng này, nhưng không bản nào vượt qua bước kiểm tra để được đề xuất đầu tiên."
+    "editor_no_pick": "Có thể xem trước các bản dựng này, nhưng không bản nào vượt qua bước kiểm tra để được đề xuất đầu tiên.",
+    "term_audit": "Kiểm tra thuật ngữ",
+    "term_applied": "Số chỗ đã sửa trong phụ đề:",
+    "term_none": "Không có chỉnh sửa đủ tin cậy; vẫn có thể còn lỗi.",
+    "term_unavailable": "Chưa kiểm tra được thuật ngữ; giữ nguyên phụ đề gốc.",
+    "term_cut_changed": "Đổi đoạn cắt hoặc tốc độ sẽ bỏ các chỉnh sửa này. Lưu và kiểm tra lại phụ đề?"
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -2049,7 +2104,12 @@
     "opening_compared": "Mengapa pembuka ini dipilih (pembuka asli dan versi yang diubah urutannya dibandingkan)",
     "opening_no_safe_move": "Pembuka asli dipertahankan: tidak ada versi dengan urutan baru yang lolos tinjauan.",
     "opening_comparison_unavailable": "Pembuka asli dipertahankan: perbandingan pembuka tidak memberikan hasil yang meyakinkan.",
-    "editor_no_pick": "Suntingan ini dapat dipratinjau, tetapi tidak ada yang lolos tinjauan untuk rekomendasi utama."
+    "editor_no_pick": "Suntingan ini dapat dipratinjau, tetapi tidak ada yang lolos tinjauan untuk rekomendasi utama.",
+    "term_audit": "Pemeriksaan istilah",
+    "term_applied": "Koreksi takarir:",
+    "term_none": "Tidak ada koreksi yang cukup meyakinkan; kesalahan lain mungkin masih ada.",
+    "term_unavailable": "Pemeriksaan tidak tersedia; takarir asli dipertahankan.",
+    "term_cut_changed": "Mengubah potongan atau kecepatan akan menghapus koreksi ini. Simpan dan periksa kembali takarir?"
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -2220,6 +2280,11 @@
     "opening_compared": "Por qué este inicio (se compararon el inicio original y el reordenado)",
     "opening_no_safe_move": "Se conserva el inicio original: ninguna versión reordenada superó la revisión.",
     "opening_comparison_unavailable": "Se conserva el inicio original: la comparación de los inicios no fue concluyente.",
-    "editor_no_pick": "Se pueden previsualizar estos montajes, pero ninguno superó la revisión para recomendarlo primero."
+    "editor_no_pick": "Se pueden previsualizar estos montajes, pero ninguno superó la revisión para recomendarlo primero.",
+    "term_audit": "Revisión de términos",
+    "term_applied": "Correcciones de subtítulos:",
+    "term_none": "Ninguna corrección segura; aún puede haber errores.",
+    "term_unavailable": "Revisión no disponible; se mantienen los subtítulos originales.",
+    "term_cut_changed": "Cambiar los cortes o la velocidad descarta estas correcciones. ¿Guardar y volver a revisar los subtítulos?"
   }
 }

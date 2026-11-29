@@ -4,7 +4,7 @@ import re
 
 def receipt_file(jobdir, cid, name, *, read=False):
     if (not isinstance(cid, str) or not re.fullmatch(r'T[0-9]{2}', cid)
-            or name not in ('postcut-framing', 'final-caption-clock', 'primary-relisten')):
+            or name not in ('postcut-framing', 'final-caption-clock', 'primary-relisten', 'caption-terms')):
         raise ValueError('invalid candidate receipt')
     if jobdir.is_symlink() or (jobdir.parent.name == 'metadata' and
             (jobdir.parent.is_symlink() or jobdir.parent.parent.is_symlink())):

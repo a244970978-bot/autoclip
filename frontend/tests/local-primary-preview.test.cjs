@@ -215,3 +215,16 @@ test('detail distinguishes a real comparison from a natural-opening fallback',()
   assert.ok(lines().some(x=>x.includes('opening_no_safe_move')));
   assert.ok(!lines().some(x=>x.includes('Independent advice') || x.includes('Opening asks the question')));
 });
+
+test('preserve reviewed word and timing receipts for the exact candidate including a crop-only update',async()=>{
+  const v=ui('/projects/test');
+  v.run(`current={id:'test',revision:4}; const synthetic={timing_review:'timed',term_review:'words',
+    draft:{scenes:[{id:'S',start:0,end:2,punch:1.6}],aspect:'original'},track:{source:[]}};
+    activePreview=synthetic; approvalTarget={pid:'test',revision:4,preview:synthetic};
+    frameDirty=true; const calls=[]; api=async(p,b)=>{calls.push([p,b]);return p.endsWith('/plan')?{plan_hash:'yes',revision:5}:{}};
+    resetDraftFields=()=>{};updateTrack=()=>{};$('approval').close=()=>{};`);
+  await v.run('approveExport()');
+  assert.equal(v.run('calls[0][1].term_review'),'words');
+  assert.equal(v.run('calls[0][1].timing_review'),'timed');
+  assert.equal(v.run('calls[1][1].plan_hash'),'yes');
+});

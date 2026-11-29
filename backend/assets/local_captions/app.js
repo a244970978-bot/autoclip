@@ -302,16 +302,21 @@ function tick() {
   }
   updateCaption(); requestAnimationFrame(tick);
 }
-function persistDraft(pid, revision, draft, timingReview = null) {
+function persistDraft(pid, revision, draft, timingReview = null, termReview = null) {
   const payload = { revision, local_simplified:draft.local_simplified ?? true, scenes: draft.scenes.map(s => ({ id: s.id, start: s.start, end: s.end, label: s.label || '片段', tempo:s.tempo || 1, portrait_hold:s.portrait_hold || null, emphasis:s.emphasis || null, framing_windows:s.framing_windows || null, punch:s.punch ?? 1, focus_x:s.focus_x ?? .5, focus_y:s.focus_y ?? .5 })), aspect: draft.aspect, subtitle_style: draft.subtitle_style, subtitles: draft.subtitles };
   if (typeof timingReview === 'string' && timingReview) payload.timing_review = timingReview;
+  if (typeof termReview === 'string' && termReview) payload.term_review = termReview;
   return api(`/api/projects/${pid}/plan`, payload);
 }
 async function savePlan() {
   if (editorDirty) throw new Error(`${t('保存')} · ${t('字幕')}`);
   clearPreview();
   const id = current.id, load = projectLoad;
-  await persistDraft(id, current.revision, localDraft);
+  const clockKey = d => JSON.stringify(d.scenes.map(s=>[s.id,s.start,s.end,s.tempo||1]));
+  const sameAudio = clockKey(current.draft) === clockKey(localDraft);
+  if (!sameAudio && current.caption_terms?.token && !window.confirm(t('term_cut_changed'))) throw new Error('revision_conflict');
+  await persistDraft(id, current.revision, localDraft, sameAudio ? current.caption_timing?.token : null,
+    sameAudio ? current.caption_terms?.token : null);
   const fresh = await api(`/api/projects/${id}`, null, 'GET');
   if (projectLoad !== load) return;
   current = fresh;
@@ -513,6 +518,19 @@ function drawDetail() {
     order.append(line);
   }
   const notes = $('cutAudit'); notes.replaceChildren();
+  if (activePreview.term_audit) {
+    const audit=activePreview.term_audit, section=text('section','');
+    section.append(text('strong',t('term_audit')));
+    section.append(text('p',audit.status==='checked' ? (audit.changed ? t('term_applied')+' '+audit.changed : t('term_none')) : t('term_unavailable')));
+    for (const row of (audit.sample||[]).slice(0,8)) {
+      const change=text('p',clockLabel(row.start)+' · '+row.before+' → '+row.after+' ');
+      const listen=text('button','▶');
+      listen.setAttribute('aria-label',t('原片'));
+      listen.onclick=()=>{ showOriginal(Math.max(0,row.start-.18));auditionEnd=row.end+.25;$('video').play().catch(fail); };
+      change.append(listen);section.append(change);
+    }
+    notes.append(section);
+  }
   if (activePreview.director || activePreview.relisten?.length) {
     const info=text('section',''); info.append(text('h3',t('director_listen')));
     for(const n of activePreview.relisten || []) {
@@ -867,7 +885,7 @@ async function approveExport() {
       if (editorDirty || (dirty && !window.confirm(t('one_click_replace')))) return;
       // Selection and the review dialog are read-only. Save this exact draft only now.
       const saved = await persistDraft(target.pid, target.revision, target.preview.draft,
-        frameDirty ? null : target.preview.timing_review);
+        target.preview.timing_review, target.preview.term_review);
       target.hash = saved.plan_hash;
       frameDirty = false; current = { ...saved, track: target.preview.track };
       target.preview.revision = saved.revision;
@@ -938,7 +956,7 @@ async function start() {
     $(element).onpointerdown = () => $('video').pause();
     $(element).oninput = () => { if (!showingPreview()) return;
       $('video').pause(); activePreview.draft.scenes[sceneIndex][field] = Number($(element).value);
-      frameDirty=true; activePreview.timing_review=null; updateCaption();
+      frameDirty=true; updateCaption(); // Position and punch do not change the locked audio.
     };
   }
   let lexVersion=0;

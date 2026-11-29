@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from backend.services.local_captions import CaptionError, CaptionWorkspace, caption_track
+from backend.services.local_captions import CaptionError, CaptionWorkspace
 from backend.services.editorial_request import MAX_LENGTH as MAX_BRIEF_LENGTH
 
 ASSETS = Path(__file__).parent / 'assets/local_captions'
@@ -30,6 +30,7 @@ class Plan(BaseModel):
     revision: int = Field(ge=1)
     scenes: list[dict] = Field(min_length=1, max_length=30)
     timing_review: str | None = Field(default=None, max_length=110)
+    term_review: str | None = Field(default=None, max_length=110)
     local_simplified: bool = sys.platform == 'darwin'
     aspect: str = 'original'
     subtitle_style: str = 'clean'
@@ -145,7 +146,7 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     def project(pid: str):
         data = workspace.load(pid)
         if data['cues']:
-            data['track'] = caption_track(data['cues'], data['draft'], data['info'], data.get('caption_timing',{}).get('fixes',[]))
+            data['track'] = workspace.saved_track(data)
         active = next((j for j in reversed(data['jobs']) if j['status'] in ('queued','running')), None)
         if active:
             progress = workspace.path(pid) / 'metadata' / ('job-' + active['id']) / 'progress.json'
