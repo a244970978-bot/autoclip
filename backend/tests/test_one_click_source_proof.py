@@ -125,7 +125,7 @@ def test_persisted_broker_completion_is_readable_at_the_existing_editor_route(wo
     def decoder(a,b):
         return [dict(start=r['start']+.1,end=r['end']-.1,prob=.95,text=r['text'])
                 for r in project['cues'] if a<=r['start'] and r['end']<=b]
-    receipt=build_revision(raw,project,None,terms=[],decoder=decoder)
+    receipt=build_revision(raw,project,None,terms=[],decoder=decoder,model_name='large-v3')
     job=workspace.one_click(pid,brief='比较测试');jid=job['id']
     folder=p/'metadata'/('job-'+jid)
     atomic(folder/'acoustic-revision.json',receipt)

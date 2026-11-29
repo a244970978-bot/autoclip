@@ -19,7 +19,7 @@
 <section id="workspace" hidden>
   <section id="overview" class="overview" aria-labelledby="smart-title" hidden>
     <div class="overview-head">
-      <div><div class="eyebrow" data-t="clip_overview"></div><h1 id="smart-title" data-t="smart_edit"></h1><p id="overviewSource"></p></div>
+      <div><div class="eyebrow" data-t="clip_overview"></div><h1 id="smart-title" data-t="unified_title"></h1><p id="overviewSource"></p></div>
     </div>
     <div class="brief-row">
       <label for="oneClickBrief"><span data-t="editing_brief"></span>
@@ -27,19 +27,20 @@
       </label>
       <button class="primary" id="oneClick" data-t="one_click_generate"></button>
     </div>
-    <p class="muted overview-help" data-t="one_click_help"></p>
-    <div class="result-head">
+    <p class="muted overview-help" data-t="unified_help"></p>
+    <p id="oneClickStatus" class="muted" role="status"></p>
+    <a id="winnerLink" class="winner-link" href="/" hidden></a>
+    <details id="moreResults"><summary data-t="unified_more"></summary><div class="result-head">
       <h2 id="candidateHeading" data-t="one_click_candidates"></h2>
       <span class="count" id="candidateCount" hidden></span>
     </div>
-    <p id="oneClickStatus" class="muted" role="status"></p>
     <button id="rehear" hidden data-t="line_rehear"></button>
     <div id="candidatePicker" hidden><ol id="candidateList" class="candidates"></ol></div>
-    <div id="analysisCoverage" class="coverage" hidden></div>
+    <div id="analysisCoverage" class="coverage" hidden></div></details>
     <p class="privacy"><a id="manualLink" href="/" data-t="one_click_manual"></a> · <span data-t="local_notice"></span></p>
   </section>
   <section id="detail" aria-labelledby="detailTitle" hidden>
-    <div class="detail-nav"><a class="back" id="detailBack" href="/" data-t="back_to_overview"></a><a id="detailEditor" href="/" data-t="one_click_manual"></a></div>
+    <div class="detail-nav"><a class="back" id="detailBack" href="/" data-t="back_to_overview"></a><button id="detailAdjust" data-t="unified_adjust" hidden></button></div>
     <div id="detailContent" hidden>
       <div class="detail-head">
         <div class="eyebrow" id="detailIndex"></div>
@@ -86,13 +87,14 @@
   </div>
   <details id="manual" class="plan manual" hidden>
     <summary data-t="one_click_manual"></summary>
-    <p data-t="smart_explain"></p>
+    <div id="manualResearch"><p data-t="smart_explain"></p>
     <div class="smart-controls">
       <label><span data-t="scope_from"></span> <input id="smartStart" spellcheck="false" placeholder="0:00"></label>
       <label><span data-t="scope_to"></span> <input id="smartEnd" spellcheck="false" placeholder="MM:SS"></label>
       <button id="analyze" data-t="find_topics"></button>
     </div>
-    <p id="smartStatus" class="privacy" role="status"></p><div id="chapters"></div>
+    <p id="smartStatus" class="privacy" role="status"></p><div id="chapters"></div></div>
+    <p id="adjustHelp" class="privacy" data-t="unified_adjust_help" hidden></p>
     <fieldset id="settings"><h2 data-t="调整镜头"></h2><div id="scenes"></div><button id="addScene" data-t="追加镜头"></button><div class="options"><label><span data-t="原画幅"></span><select id="aspect"><option value="original" data-t="原画幅"></option><option value="portrait">9:16 · fit</option></select></label><label><input id="subtitles" type="checkbox" checked><span data-t="字幕压进画面"></span></label><label><span data-t="字幕样式"></span><select id="style"><option value="clean">Clean</option><option value="box">Box</option><option value="bold">Bold</option><option value="accent">Accent</option></select></label></div><div class="toolbar"><button id="save" data-t="保存草稿"></button><button id="export" data-t="导出成片"></button></div></fieldset>
   </details>
 </section>
@@ -108,7 +110,7 @@
 </details><details id="ctxPanel" class="lexicon"><summary data-t="ctx_title"></summary>
   <p class="privacy" data-t="ctx_help"></p><p id="ctxCue"></p>
   <label><span data-t="ctx_term"></span> <input id="ctxTerm" spellcheck="false" maxlength="32"></label>
-  <select id="ctxModel" aria-label="Whisper"><option value="large-v3">Whisper large-v3</option><option value="small">Whisper small</option></select>
+  <details><summary data-t="proof_model_options"></summary><select id="ctxModel" aria-label="Whisper"><option value="large-v3">Whisper large-v3</option><option value="small">Whisper small</option></select></details>
   <button id="ctxRun" data-t="ctx_title" disabled></button><button id="ctxCancel" data-t="取消" hidden></button>
   <p id="ctxState" role="status"></p><ol id="ctxRows"></ol><audio id="ctxAudio" preload="none" hidden></audio>
 </details><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" spellcheck="false" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" spellcheck="false" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>

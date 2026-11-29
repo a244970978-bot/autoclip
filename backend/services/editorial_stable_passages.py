@@ -62,7 +62,7 @@ def _check(report,data,proof):
             or coverage['complete'] is not True or coverage['screened_cues']!=len(cues)
             or coverage['segments_screened']!=coverage['segments_total'] or not _known_reading(report['reading'],list(windows(cues)))
             or not request_hash(req) or not 1<=len(report['chapters'])<=24 or 'stable_round' in report
-            or report['hearing_summary']['qualified']!=0 or not valid_revision(proof,data)):
+            or report['hearing_summary']['qualified']!=0 or not valid_revision(proof,data,expected_model=report.get('hearing_model','small'))):
             raise ValueError
         seen=set();attempted=0
         for c in report['chapters']:

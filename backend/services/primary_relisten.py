@@ -1,4 +1,6 @@
 """Caption audition for one recommended edit. Never changes the cut or source cues."""
+from backend.services import postcut_model
+
 import hashlib
 import json
 from subprocess import SubprocessError
@@ -19,9 +21,11 @@ def _edit(chapter):
     return hashlib.sha256(json.dumps(spans, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
 
 
-def write_notes(jobdir, data, jid, chapter, video, run, *, decode=None):
+def write_notes(jobdir, data, jid, chapter, video, run, *, decode=None, model_name="small"):
     if decode is None:
-        from backend.services.local_caption_relisten import relisten as decode
+        from functools import partial
+        from backend.services.local_caption_relisten import relisten
+        decode = partial(relisten, model_name=model_name)
     rows = data['cues']
     positions = {cue['id']: i for i, cue in enumerate(rows)}
     retained = {rows[i]['id'] for scene in chapter['scenes']
@@ -34,7 +38,7 @@ def write_notes(jobdir, data, jid, chapter, video, run, *, decode=None):
         notes = None
     kept = [note for note in notes or [] if note['cue'] in retained][:300]
     atomic(receipt_file(jobdir,chapter['id'],'primary-relisten'), {
-        **_binding(data, jid, chapter['id']), 'edit': _edit(chapter), 'complete': notes is not None, 'notes': kept})
+        **_binding(data, jid, chapter['id']), 'postcut_asr': postcut_model.binding(model_name), 'edit': _edit(chapter), 'complete': notes is not None, 'notes': kept})
 
 
 def safe_notes(jobdir, data, jid, cid, *, chapter=None):
@@ -43,7 +47,7 @@ def safe_notes(jobdir, data, jid, cid, *, chapter=None):
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 256 * 1024:
             return []
         item = json.loads(path.read_text())
-        if (not isinstance(item, dict) or item.get('complete') is not True
+        if (not isinstance(item, dict) or not postcut_model.compatible(item, data, jid) or item.get('complete') is not True
                 or any(item.get(k) != v for k, v in _binding(data, jid, cid).items())
                 or not isinstance(item.get('notes'), list)):
             return []

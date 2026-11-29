@@ -146,7 +146,44 @@ def compose_windows(base,groups,speakers,span):
     return result if len(result)<=24 else []
 
 
-def analyze_shot(video,scene,run,source_size=None,*,region_analyzer=None):
+def steady_speaker_windows(speakers, rows, scene):
+    """Keep a single continuous, evidence-backed crop for a complete timed utterance.
+
+    Subtitle rows may end mid-sentence. Do not assemble fragments of two different
+    face tracks, bridge evidence gaps, or use punctuation as *speaker* evidence.
+    Rows remain in original source time; the picture windows are shot-relative.
+    """
+    ends = ('.', '!', '?', '。', '！', '？')
+    def terminal(row):
+        return row['text'].rstrip().rstrip('”’」』）)').rstrip().endswith(ends)
+    groups = []
+    first = None
+    orphan = False
+    prior = None
+    a, b = scene['start'], scene['end']
+    for row in rows:
+        if row['start'] >= b:
+            break
+        opener = prior is None or terminal(prior)
+        prior = row
+        if row['end'] <= a:
+            continue
+        if first is None:
+            first = row['start']
+            orphan = not opener or first < a
+        if terminal(row):
+            if not orphan and row['end'] <= b and (row['end']-first)/scene.get('tempo',1) >= 1.8:
+                groups.append((first-a, row['end']-a))
+            first = None
+    result = []
+    for left, right in groups:
+        hits = [w for w in speakers if w['kind']=='speaker' and w['start'] <= left and right <= w['end']]
+        if len(hits)==1:
+            result.append(dict(hits[0], start=left, end=right))
+    return result
+
+
+def analyze_shot(video,scene,run,source_size=None,*,region_analyzer=None,sentence_rows=None):
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
     import numpy as np
     a,b=scene['start'],scene['end']; span=b-a
@@ -200,6 +237,8 @@ def analyze_shot(video,scene,run,source_size=None,*,region_analyzer=None):
                 view=speaker_camera(region,geometry[lo:hi],source_size,previous)
                 if view is not None:
                     speakers.append(dict(kind='speaker',start=round(start,5),end=round(end,5),**view))
+            if sentence_rows is not None:
+                speakers=steady_speaker_windows(speakers,sentence_rows,scene)
             settings['framing_windows']=compose_windows(settings,groups,speakers,span)
     except (ProjectDeleted, JobStopped, CaptionError):
         raise
@@ -209,12 +248,13 @@ def analyze_shot(video,scene,run,source_size=None,*,region_analyzer=None):
     return settings
 
 
-def write_framing(jobdir,data,jid,chapter,video,run):
+def write_framing(jobdir,data,jid,chapter,video,run,*,steady_sentence=False):
     if chapter.get('second_pass',{}).get('passed') is not True:
         return
     info=data.get('info',{})
     size=(info.get('width') or 0,info.get('height') or 0)
-    configs=[analyze_shot(video,s,run,size) for s in chapter['scenes']]
+    opts={'sentence_rows':data['cues']} if steady_sentence else {}
+    configs=[analyze_shot(video,s,run,size,**opts) for s in chapter['scenes']]
     atomic(receipt_file(jobdir,chapter['id'],'postcut-framing'),dict(**binding(data,jid,chapter),settings=configs))
 
 

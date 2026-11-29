@@ -22,6 +22,7 @@ def main():
     source_proof_summary = None
     proof_checksum = None
     term_checksum = None
+    grid_checksum = None
 
     def no_connections(event, args):
         if event == 'socket.connect' and not (job['kind'] == 'analyze' and
@@ -50,7 +51,16 @@ def main():
             term_stamp = capture(project)
         if digest(video) != data['source_sha256']:
             raise CaptionError('source_changed')
-        if job['kind'] == 'transcribe':
+        if job.get('pipeline'):
+            from backend.services.integrated_v3 import source_model
+            source_model(job)  # validate the immutable dispatch, never guess a runtime from its name
+        if job['kind']=='transcribe' and job.get('pipeline'):
+            from backend.core import project_cancellation
+            from backend.services.integrated_v3 import first_transcript
+            with project_cancellation.bind(data['id']):
+                grid_checksum=first_transcript(video,subtitle,data,job,task_path.parent,project_cancellation.run,
+                    lambda d,t:atomic(task_path.parent/'progress.json',{'fraction':d/t,'done':d,'total':t,'phase':'transcribe'}))
+        elif job['kind'] == 'transcribe':
             from backend.services.whisper_model_manager import get_model_manager
             model_path = get_model_manager().get_local_model_path('small')
             if model_path is None:
@@ -149,6 +159,7 @@ def main():
                         chapters = review_batches(chapters, reserve, polish)
                     else:
                         chapters = polish(chapters)
+                    if require_hearing:chapters['hearing_model']=job.get('hearing_model','small')
                     if (require_hearing and not chapters['hearing_summary']['qualified']
                             and chapters['hearing_summary']['attempted'] and chapters['chapters']
                             and not chapters.get('acoustic_passage_review')):
@@ -156,7 +167,7 @@ def main():
                         if source_proof_summary:
                             proof,proof_jid=source_proof,source_proof_summary['proof_job']
                         else:
-                            proof,proof_jid=find_source_proof(project,data)
+                            proof,proof_jid=find_source_proof(project,data,model_name=job.get('hearing_model','small'))
                         if proof is not None:
                             from backend.services.editorial_stable_passages import propose_stable_passages
                             from backend.services.editorial_preselection import finish_preselection
@@ -172,22 +183,34 @@ def main():
                                 'new_candidates':len(fresh['chapters'])}
                     if require_hearing:
                         chapters['hearing_model']=job.get('hearing_model','small')
+                    if job.get('pipeline'):chapters['pipeline']=job['pipeline']
                     pick = CaptionWorkspace.primary_pick(data, chapters)
                     if pick:
                         winner = next(c for c in chapters['chapters'] if c['id'] == pick['chapter_id'])
                         progress(0, 1, 'polish')
                         from backend.services.postcut_framing import write_framing
-                        write_framing(task_path.parent, data, job['id'], winner, video, project_cancellation.run)
-                        write_notes(task_path.parent, data, job['id'], winner, video, project_cancellation.run)
-                        from backend.services.final_caption_alignment import build_review
-                        build_review(task_path.parent,data,job['id'],winner,video,project_cancellation.run)
-                        if job.get('one_click'):
-                            from backend.services.caption_term_review import build_review as term_review
-                            from backend.services.postcut_framing import apply_framing
-                            base = CaptionWorkspace._preview_draft(data, chapters, winner)
-                            if base:
-                                final = apply_framing(task_path.parent,data,job['id'],winner,base)
-                                term_review(task_path.parent,data,job['id'],winner['id'],final,video,project_cancellation.run)
+                        write_framing(task_path.parent, data, job['id'], winner, video, project_cancellation.run,
+                                      **({'steady_sentence':True} if job.get('pipeline')=='integrated_v3_1' else {}))
+                        from contextlib import nullcontext
+                        postop=job.get('hearing_model','small')
+                        postopts={'model_name':postop} if postop!='small' else {}
+                        if postopts:
+                            from backend.services.postcut_model import shared_model
+                            post_scope=shared_model()
+                        else:post_scope=nullcontext()
+                        # The selecting auditor holds a model; release it before post-cut checks.
+                        options.pop('auditor',None)
+                        with post_scope:
+                            write_notes(task_path.parent, data, job['id'], winner, video, project_cancellation.run,**postopts)
+                            from backend.services.final_caption_alignment import build_review
+                            build_review(task_path.parent,data,job['id'],winner,video,project_cancellation.run,**postopts)
+                            if job.get('one_click'):
+                                from backend.services.caption_term_review import build_review as term_review
+                                from backend.services.postcut_framing import apply_framing
+                                base = CaptionWorkspace._preview_draft(data, chapters, winner)
+                                if base:
+                                    final = apply_framing(task_path.parent,data,job['id'],winner,base)
+                                    term_review(task_path.parent,data,job['id'],winner['id'],final,video,project_cancellation.run,**postopts)
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
             if source_proof_summary:
@@ -217,6 +240,7 @@ def main():
             atomic(task_path.parent / 'term-context.json', report)
             term_checksum = report['checksum']
         result = {'status': 'completed', 'seconds': round(time.monotonic() - started, 3)}
+        if grid_checksum is not None:result['grid_checksum']=grid_checksum
         if term_checksum is not None:result['term_checksum']=term_checksum
         if proof_checksum is not None:result['proof_checksum']=proof_checksum
         if source_proof_summary and source_proof_summary['mode']=='generated':

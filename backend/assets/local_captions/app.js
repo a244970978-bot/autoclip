@@ -2,6 +2,20 @@
 // No dependencies, remote assets, analytics or provider calls. All URLs are same-origin.
 const $ = id => document.getElementById(id);
 let requestedPick = null;
+// Only opaque job/project IDs survive a refresh of this tab. No briefs, words, paths or reports.
+const pendingPickKey='autoclip-v3-pending/v1';
+function rememberPick(p){
+  requestedPick=p;
+  try{if(!p)sessionStorage.removeItem(pendingPickKey);else if([p.job,p.project].every(v=>/^[a-f0-9]{32}$/.test(v)))sessionStorage.setItem(pendingPickKey,JSON.stringify(p));}catch{}
+}
+function tabPick(project){
+  try{
+    const p=JSON.parse(sessionStorage.getItem(pendingPickKey));
+    if(!p || p.project!==project.id || !/^[a-f0-9]{32}$/.test(p.job))return null;
+    const j=project.jobs.find(x=>x.id===p.job&&x.one_click===true), latest=project.jobs.findLast(x=>x.one_click===true);
+    return j&&latest&&(latest.id===j.id||latest.id===j.one_click_next)&&(!latest.error&&!['cancelled','failed'].includes(latest.status))?p:null;
+  }catch{return null;}
+}
 let videoFrameTicket = 0, videoFrameHandle = null, presentedTime = null;
 let frameDirty = false, lexChanged = false, auditionEnd = null;
 let messages = {}, language = localStorage.getItem('autoclip-caption-language') || 'zh';
@@ -12,6 +26,10 @@ let projectLoad = 0, startingOneClick = false, oneClickResult = null, oneClickRe
 let lineHold = null, lineEndGuard=null;
 let activePreview = null, previewRequest = null, previewEnded = false, approvalTarget = null;
 const detailRenderIds = new Set();
+let candidateEdit=null;
+const audioKey=d=>JSON.stringify(d?.scenes?.map(s=>[s.id,s.start,s.end,s.tempo||1]));
+const seedTrack=()=>candidateEdit?.seed && audioKey(candidateEdit.seed.draft)===audioKey(localDraft) ? candidateEdit.seed.track : null;
+const pipelineName=j=>j?.pipeline==='integrated_v3_1' && j.hearing_model==='large-v3' ? 'Whisper large-v3' : '';
 // Scoped to this open page: never put private requests in URLs or browser storage.
 const briefDrafts = new Map();
 const t = key => messages[language]?.[key] || messages.zh?.[key] || key;
@@ -27,10 +45,29 @@ const params = new URLSearchParams(window.location.search);
 const overviewHref = pid => pid ? `/?project=${pid}` : '/';
 const candidateHref = (pid, jid, cid) => `/projects/${pid}/clips/${jid}/${encodeURIComponent(cid)}`;
 const editorHref = pid => `/projects/${pid}/editor`;
+// A read-only external start link names the exact V3 operation, not the latest unrelated preview.
+function requestedRun(query){
+  if(!query.has('run'))return null;
+  const p=query.getAll('project'),j=query.getAll('run');
+  return p.length===1 && j.length===1 && [p[0],j[0]].every(x=>/^[a-f0-9]{32}$/.test(x))
+    ? {project:p[0],job:j[0]} : {invalid:true};
+}
+let runPin=overviewRoute?requestedRun(params):null;
+function matchingRun(project,pin=runPin){
+  if(!pin||pin.invalid||project?.id!==pin.project)return null;
+  const j=project.jobs.find(x=>x.id===pin.job),last=project.jobs.findLast(x=>x.one_click===true);
+  if(!j || j.one_click!==true || !pipelineName(j) || !['analyze','transcribe'].includes(j.kind) || j.rehear_from || !last)return null;
+  if(last.id===j.id)return j;
+  return j.kind==='transcribe' && j.status==='completed' && j.one_click_next===last.id && last.kind==='analyze' && pipelineName(last) && !last.rehear_from ? last : null;
+}
+function releaseRunPin(){
+  if(!runPin)return;runPin=null;params.delete('run');
+  if(current)window.history.replaceState(null,'',overviewHref(current.id));
+}
 function text(tag, value) { const node = document.createElement(tag); node.textContent = value; return node; }
 function friendly(code) {
   const labels = {analysis_range:'analysis_range',analysis_model_unavailable:'analysis_model_missing',analysis_model_changed:'analysis_model_missing',disk_full:'磁盘空间不足，请清理空间后重试。',no_audio:'视频没有音轨，无法按语音制作。',invalid_media:'文件已损坏，请重新下载或换一个文件。',model_unavailable:'暂时无法读取本地模型状态。',model_changed:'暂时无法读取本地模型状态。',cancelled:'任务已取消',analysis_no_cues:'one_click_no_cues',approval_required:'one_click_stale',revision_conflict:'one_click_stale'};
-  return labels[code] || code === 'save_manual_before_caption' ? t(labels[code] || code) : `${t('失败')} · ${code} · ${t('重试')}`;
+  return labels[code] || ['save_manual_before_caption','unified_save_cut'].includes(code) ? t(labels[code] || code) : `${t('失败')} · ${code} · ${t('重试')}`;
 }
 function fail(error) { $('error').textContent = friendly(error.message || String(error)); }
 async function api(path, body, method = 'POST') {
@@ -58,7 +95,7 @@ async function listProjects(selected) {
 }
 function hasChanges() { return dirty || editorDirty || frameDirty || lexChanged || proofSelectionDirty || !!proofWrite; }
 function mayLeave() { return !hasChanges() || window.confirm(t('discard_notice')); }
-async function loadProject(pid) {
+async function loadProject(pid, activePickId=null) {
   if (!pid) return;
   const request = ++projectLoad;
   clearTimeout(pollTimer);
@@ -69,7 +106,12 @@ async function loadProject(pid) {
     $('oneClickBrief').value = briefDrafts.get(pid) || '';
   }
   if(current && current.id!==project.id)ctxReset();
-  current = project; requestedPick = null; frameDirty = false; lexChanged = false;
+  current = project; candidateEdit=null;
+  const freshPick=activePickId && project.jobs.some(j=>j.id===activePickId&&j.one_click===true) ? {project:pid,job:activePickId} : null;
+  requestedPick=overviewRoute ? (runPin ? (matchingRun(project)?{project:pid,job:runPin.job}:null) : freshPick||tabPick(project)) : null;
+  if(freshPick)rememberPick(freshPick);
+  $('detailAdjust').hidden=true;$('manualResearch').hidden=false;$('adjustHelp').hidden=true;if(detailRoute)$('manual').hidden=true;
+  frameDirty = false; lexChanged = false;
   clearProof();closeProofModels();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
   startingOneClick = false; oneClickRequest = null; oneClickResult = null; activePreview = null; previewRequest = null;
   approvalTarget = null; detailChoice = null; drawCandidateChoices();
@@ -82,10 +124,9 @@ async function loadProject(pid) {
   $('detailBack').href = $('overviewTab').href = $('manualBack').href = overviewHref(pid);
   $('manualLink').href = editorHref(pid);
   $('transcriptDownload').href = `/api/projects/${pid}/transcript`;
-  $('detailEditor').href = editorHref(pid);
   $('welcome').hidden = true; $('workspace').hidden = false;
   if (overviewRoute) {
-    window.history.replaceState(null, '', overviewHref(pid));
+    if(!runPin)window.history.replaceState(null, '', overviewHref(pid));
     $('overview').hidden = false;
   } else if (manualRoute) {
     $('manualHead').hidden = $('manual').hidden = $('clipStudio').hidden = false;
@@ -108,6 +149,23 @@ function resetDraftFields() {
   $('aspect').value = localDraft.aspect; $('style').value = localDraft.subtitle_style;
   $('subtitles').checked = localDraft.subtitles; drawScenes();
 }
+// Reuse the checked candidate itself, never the unrelated default project draft.
+function beginCandidateAdjust(){
+  const p=activePreview;
+  if(!detailRoute || !p || p.composition || p.director || p.job_id!==detailRoute[2] || p.chapter_id!==detailRoute[3]
+    || current.id!==detailRoute[1] || p.revision!==current.revision || current.jobs.some(isActive) || $('approval').open)return;
+  $('video').pause();
+  candidateEdit={seed:p,previousHash:current.plan_hash,revision:current.revision};
+  localDraft=structuredClone(p.draft);dirty=false;frameDirty=false;activePreview=null;detailChoice=null;
+  $('aspect').value=localDraft.aspect;$('style').value=localDraft.subtitle_style;$('subtitles').checked=localDraft.subtitles;
+  for (const id of ['detailAdjust','manualResearch','primaryBrief','clipAudit','lineReview','previewDisclaimer','autoCamera'])$(id).hidden=true;
+  $('detailIndex').textContent=t('unified_adjust');$('detailMeta').textContent=t('unified_adjust_help');
+  $('manual').hidden=false;$('manual').open=true;$('adjustHelp').hidden=false;
+  drawScenes();showPlan(localDraft);$('manual').scrollIntoView?.({block:'start'});
+}
+function removeSceneCamera(scene){
+  Object.assign(scene,{punch:1,focus_x:.5,focus_y:.5,framing_windows:null,emphasis:null,portrait_hold:null});
+}
 function drawScenes() {
   $('scenes').replaceChildren();
   localDraft.scenes.forEach((scene, index) => {
@@ -117,12 +175,16 @@ function drawScenes() {
       if (key === 'end') row.append(text('span', '→'));
       const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.step = '.001'; input.value = time(scene[key]);
       input.setAttribute('aria-label', `${index + 1} ${key} (s)`);
-      input.oninput = () => { scene[key] = Number(input.value); changed(); updateCaption(); }; row.append(input);
+      input.oninput = () => { if(candidateEdit&&Number(input.value)!==scene[key])removeSceneCamera(scene);scene[key] = Number(input.value); changed(); updateCaption(); }; row.append(input);
     }
     for (const [label, action] of [['上移', () => { if (index > 0) [localDraft.scenes[index - 1], localDraft.scenes[index]] = [scene, localDraft.scenes[index - 1]]; }], ['删除', () => { if (localDraft.scenes.length > 1) localDraft.scenes.splice(index, 1); }]]) {
       const b = text('button', label === '上移' ? '↑' : '×'); b.setAttribute('aria-label', `${t(label)} ${index + 1}`);
       b.disabled = label === '上移' ? index === 0 : localDraft.scenes.length === 1;
       b.onclick = () => { action(); changed(); drawScenes(); }; row.append(b);
+    }
+    if(candidateEdit){
+      const wide=text('button',t('cam_keep_wide'));wide.type='button';
+      wide.onclick=()=>{removeSceneCamera(scene);changed();updateCaption();};row.append(wide);
     }
     $('scenes').append(row);
   });
@@ -265,7 +327,7 @@ function updateCaption() {
   if (!current || overviewRoute || $('clipStudio').hidden) return;
   const v = $('video'), isPreview = showingPreview(), draft = viewedDraft(), scene = draft.scenes[sceneIndex];
   updateFraming(v, scene, !sourceMode && !rendered, isPreview);
-  const track = isPreview ? activePreview.track : current.track;
+  const track = isPreview ? activePreview.track : candidateEdit?.seed ? seedTrack() : current.track;
   // Use exactly the final, paginated output track. Source cues are for the raw
   // video viewer, not a subtitle fallback for an edited/retimed preview.
   const frameTime = v.seeking || v.readyState < 2 ? null
@@ -291,7 +353,7 @@ function updateCaption() {
 // Animation frames are throttled when hidden. Never let source audio continue
 // across an edit while the preview clock is suspended. Resuming is explicit.
 function pauseHiddenPreview(force = false) {
-  if ((showingPreview() || lineHold || auditionEnd!==null) && (force || document.hidden)) $('video').pause();
+  if ((showingPreview() || candidateEdit || lineHold || auditionEnd!==null) && (force || document.hidden)) $('video').pause();
 }
 function tick() {
   const v = $('video');
@@ -317,14 +379,16 @@ async function savePlan() {
   if (editorDirty) throw new Error(`${t('保存')} · ${t('字幕')}`);
   clearPreview();
   const id = current.id, load = projectLoad;
-  const clockKey = d => JSON.stringify(d.scenes.map(s=>[s.id,s.start,s.end,s.tempo||1]));
-  const sameAudio = clockKey(current.draft) === clockKey(localDraft);
-  if (!sameAudio && current.caption_terms?.token && !window.confirm(t('term_cut_changed'))) throw new Error('revision_conflict');
-  await persistDraft(id, current.revision, localDraft, sameAudio ? current.caption_timing?.token : null,
-    sameAudio ? current.caption_terms?.token : null);
+  const seed=candidateEdit?.seed;
+  if(seed && candidateEdit.revision!==current.revision)throw new Error('revision_conflict');
+  if(seed && candidateEdit.previousHash && !window.confirm(t('unified_replace')))throw new Error('cancelled');
+  const previous=seed?.draft || current.draft, sameAudio=audioKey(previous)===audioKey(localDraft);
+  const terms=seed?seed.term_review:current.caption_terms?.token,timing=seed?seed.timing_review:current.caption_timing?.token;
+  if (!sameAudio && (terms || timing) && !window.confirm(t('term_cut_changed'))) throw new Error('revision_conflict');
+  await persistDraft(id, current.revision, localDraft, sameAudio ? timing : null, sameAudio ? terms : null);
   const fresh = await api(`/api/projects/${id}`, null, 'GET');
   if (projectLoad !== load) return;
-  current = fresh;
+  current = fresh;if(candidateEdit){candidateEdit.seed=null;candidateEdit.revision=current.revision;}
   resetDraftFields(); $('status').textContent = t('完成'); updateTrack();
 }
 function clockLabel(seconds) {
@@ -393,7 +457,7 @@ function nextPickHref(jobId, pick) {
   if (!pick || !requestedPick || requestedPick.project !== current.id) return null;
   const job = current.jobs.find(j => j.id === requestedPick.job);
   if (jobId !== requestedPick.job && job?.one_click_next !== jobId) return null;
-  requestedPick = null;
+  rememberPick(null);releaseRunPin();
   return candidateHref(current.id, jobId, pick.chapter_id) + '?play=1';
 }
 function choiceDuration(choice) {
@@ -441,6 +505,10 @@ function drawCandidateChoices() {
   $('candidateCount').hidden = !countKnown;
   $('candidateCount').textContent = countKnown ? String(choices.length) : '';
   $('candidatePicker').hidden = !choices.length;
+  const winner=$('winnerLink'), selected=pick && choices.find(c=>c.id===pick.chapter_id);
+  winner.hidden=!selected; winner.textContent=selected?t('primary_badge')+' · '+selected.title+'  →':'';
+  winner.href=selected?candidateHref(current.id,result.jobId,selected.id)+'?play=1':'#';
+  $('moreResults').hidden=!report;
   for (const [i, choice] of choices.entries()) {
     const item = document.createElement('li');
     const primary = pick?.chapter_id === choice.id;
@@ -775,6 +843,7 @@ async function loadDetail(jobId, chapterId) {
         && (!hearingRequired(analysis) || heardInContext(analysis,c))) : null};
     $('detailStatus').textContent = '';
     $('detailContent').hidden = $('clipStudio').hidden = $('clipAudit').hidden = $('previewDisclaimer').hidden = false;
+    $('detailAdjust').hidden=!!preview.composition || !!preview.director;
     drawDetail(); showPlan(activePreview.draft);
     if (params.get('play') === '1' && !document.hidden) {
       $('stage').scrollIntoView({block:'center'});
@@ -791,14 +860,15 @@ async function loadOneClickResult(job) {
   oneClickRequest = request;
   const pid = current.id, subtitleHash = current.subtitle_sha256;
   const stillCurrent = () => oneClickRequest === request && current?.id === pid
-    && current.subtitle_sha256 === subtitleHash && latestOneClick()?.id === job.id;
+    && current.subtitle_sha256 === subtitleHash && latestOneClick()?.id === job.id && (!runPin || matchingRun(current)?.id===job.id);
   try {
     const {analysis} = await api(`/api/projects/${pid}/analysis?job_id=${job.id}`, null, 'GET');
     if (!stillCurrent()) return;
     if (analysis?.job_id !== job.id || !Array.isArray(analysis.previewable)) throw new Error('not_found');
     oneClickResult = {jobId: job.id, choices: reportChoices(analysis), report: analysis};
-    const next = nextPickHref(job.id, primaryPick(analysis));
-    if (next && !hasChanges() && !$('editor').open) window.location.assign(next);
+    const pick=primaryPick(analysis),next = (!hasChanges()&&!$('editor').open)?nextPickHref(job.id,pick):null;
+    if(!pick && requestedPick?.project===pid)rememberPick(null);
+    if (next) window.location.assign(next);
   } catch (error) {
     if (stillCurrent()) oneClickResult = {jobId: job.id, error: error.message};
   } finally {
@@ -811,6 +881,11 @@ function updateOneClick(active) {
   if (activePreview && activePreview.revision !== current.revision) clearPreview();
   if (!overviewRoute) { updatePreviewControls(); return; }
   const last = latestOneClick();
+  if(runPin&&!matchingRun(current)){
+    requestedPick=null;oneClickRequest=null;oneClickResult=null;drawCandidateChoices();
+    $('oneClickStatus').textContent=t('unified_stale_run');$('rehear').hidden=true;
+    $('oneClick').disabled=startingOneClick||!!active;$('oneClickBrief').readOnly=$('oneClick').disabled;return;
+  }
   $('oneClick').disabled = startingOneClick || !!active && (active.one_click === true || active.kind !== 'transcribe');
   $('oneClickBrief').readOnly = $('oneClick').disabled;
   if (oneClickResult && (oneClickResult.jobId !== last?.id || last.subtitle_sha256 !== current.subtitle_sha256)) {
@@ -819,7 +894,7 @@ function updateOneClick(active) {
   let status = '';
   if (startingOneClick) status = t('加载中');
   else if (last?.one_click_error || last?.error) status = friendly(last.one_click_error || last.error);
-  else if (isActive(last)) status = last.kind === 'transcribe' ? t('one_click_asr') : analysisProgress(last.progress);
+  else if (isActive(last)) status = last.kind === 'transcribe' ? transcriptionProgress(last.progress) : analysisProgress(last.progress);
   else if (last?.kind === 'analyze' && last.status === 'completed') {
     if (last.subtitle_sha256 !== current.subtitle_sha256) status = t('one_click_stale');
     else if (oneClickResult?.jobId === last.id) {
@@ -840,21 +915,30 @@ function updateOneClick(active) {
   rehear.disabled=startingOneClick || !!active;
   const reused=last?.rehear_from && (isActive(last) || oneClickResult?.report?.reheard_from===last.rehear_from);
   if(reused) status=t('line_rehear_scope')+' '+status;
+  const runningModel=pipelineName(last);
+  if(runningModel && status)status=runningModel+' · '+status;
   if ($('oneClickStatus').textContent !== status) $('oneClickStatus').textContent = status;
   updatePreviewControls();
 }
 async function startOneClick() {
   if (startingOneClick || $('oneClick').disabled) return;
-  await beginSelection('/api/projects/'+current.id+'/one-click',{brief:$('oneClickBrief').value.trim()});
+  releaseRunPin();await beginSelection('/api/projects/'+current.id+'/one-click?fresh_v3=true',{brief:$('oneClickBrief').value.trim()});
 }
 async function beginSelection(url,payload){
   const pid = current.id, load = projectLoad;
   $('error').textContent = '';
   startingOneClick = true; updateOneClick(current.jobs.find(isActive));
   try {
-    const {job} = await api(url,payload);
+    const {job,project_id:working} = await api(url,payload);
     if (projectLoad !== load) return;
-    requestedPick = job?.id ? {project:pid, job:job.id} : null;
+    if(working!==undefined && working!==pid){
+      if(!/^[a-f0-9]{32}$/.test(working) || !/^[a-f0-9]{32}$/.test(job?.id||''))throw new Error('revision_conflict');
+      briefDrafts.set(working,$('oneClickBrief').value);
+      const projects=await listProjects();if(projectLoad!==load)return;
+      if(!projects.some(p=>p.id===working))throw new Error('revision_conflict');
+      $('projects').value=working;await loadProject(working,job.id);return;
+    }
+    rememberPick(job?.id ? {project:pid, job:job.id} : null);
     oneClickRequest = null; oneClickResult = null; clearPreview(); drawCandidateChoices();
     const fresh = await api(`/api/projects/${pid}`, null, 'GET');
     if (projectLoad === load) current = fresh;
@@ -942,10 +1026,15 @@ async function playDraft() {
     if (showingPreview() && !video.paused) { video.pause(); return; }
     if (!showingPreview() || previewEnded || video.ended) showPlan(activePreview.draft);
   } else {
-    if (dirty || !current.track) await savePlan();
+    if(candidateEdit?.seed && !seedTrack())throw new Error('unified_save_cut');
+    if (!candidateEdit?.seed && (dirty || !current.track)) await savePlan();
     showPlan(localDraft);
   }
   await video.play();
+}
+function transcriptionProgress(progress){
+  const d=progress?.done,n=progress?.total;
+  return t('one_click_asr')+(Number.isSafeInteger(n)&&n>0&&Number.isSafeInteger(d)&&d>=0&&d<=n?' · '+d+'/'+n:'');
 }
 function analysisProgress(progress) {
   const phases = {proofread:'proof_running',hearing:'hearing_progress',hearing_context:'hearing_context_progress',polish:'second_progress',read:'analysis_read', synthesis:'analysis_synthesis', screen:'analysis_screen', compare:'analysis_compare', body_review:'analysis_body_review',
@@ -1005,6 +1094,7 @@ function updateJobs() {
 }
 async function importFile(file) {
   if (!file || !overviewRoute || !mayLeave()) return;
+  releaseRunPin();
   $('error').textContent = ''; $('status').textContent = t('加载中');
   const body = new FormData(); body.append('video', file);
   try { const data = await api('/api/import', body); await listProjects(data.id); await loadProject(data.id); }
@@ -1405,7 +1495,7 @@ async function approveExport() {
       resetDraftFields(); updateTrack();
     }
     const job = await api(`/api/projects/${target.pid}/export`, { approved: true, plan_hash: target.hash });
-    if (target.preview && job?.id) detailRenderIds.add(job.id);
+    if ((target.preview || candidateEdit) && job?.id) detailRenderIds.add(job.id);
     $('approval').close();
     current = await api(`/api/projects/${target.pid}`, null, 'GET'); updateJobs();
   } catch (error) {
@@ -1425,7 +1515,7 @@ async function start() {
   };
   $('cancel').hidden = true; $('retry').hidden = true;
   $('projects').onchange = guarded(async () => {
-    if ($('projects').value && mayLeave()) await loadProject($('projects').value);
+    if ($('projects').value && mayLeave()) {releaseRunPin();await loadProject($('projects').value);}
     else $('projects').value = current?.id || '';
   });
   $('file').onchange = () => importFile($('file').files[0]);
@@ -1438,7 +1528,7 @@ async function start() {
   $('addScene').onclick = () => { if (localDraft.scenes.length >= 30) return; localDraft.scenes.push({ id: `s${crypto.randomUUID().replaceAll('-', '')}`, start: 0, end: Math.min(10, current.info.duration) }); changed(); drawScenes(); };
   $('save').onclick = guarded(savePlan);
   $('play').onclick = guarded(playDraft);
-  $('oneClick').onclick = guarded(startOneClick);
+  $('oneClick').onclick = guarded(startOneClick);$('detailAdjust').onclick=guarded(beginCandidateAdjust);
   $('rehear').onclick = guarded(startRehear);
   $('oneClickBrief').onkeydown = e => {
     // Enter can also confirm a Chinese input-method candidate. Never submit that keystroke.
@@ -1595,7 +1685,10 @@ async function start() {
   });
   const projects = await listProjects();
   const chosen = detailRoute?.[1] || manualRoute?.[1] || params.get('project');
-  const project = projects.find(p => p.id === chosen) || (overviewRoute ? projects[0] : null);
+  if(runPin && (runPin.invalid || !projects.some(p=>p.id===runPin.project))){
+    $('importer').hidden=false;$('error').textContent=t('unified_stale_run');return;
+  }
+  const project = projects.find(p => p.id === chosen) || (overviewRoute&&!runPin ? projects[0] : null);
   if (overviewRoute) {
     $('importer').hidden = false; $('overviewTab').setAttribute('aria-current', 'page');
     $('welcome').hidden = !!project;

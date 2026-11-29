@@ -125,7 +125,7 @@ def _source_words(words, left, right, a, b, tempo):
     return out
 
 
-def decode_term_readings(video, draft, cues, terms, run):
+def decode_term_readings(video, draft, cues, terms, run, *, model_name="small"):
     """Return (scene_index, full source cue rows, [neutral, hinted] words, scoped terms).
 
     The neutral pass hears the assembled sequence with preceding speech as context and no vocabulary.
@@ -144,7 +144,8 @@ def decode_term_readings(video, draft, cues, terms, run):
     if not 0 < clock[-1] <= MAX_SECONDS: raise ValueError('invalid locked cut duration')
     rows = [[c for c in cues if a-.000001<=c['start']<c['end']<=b+.000001] for _,a,b,_ in spec]
     if not any(rows): return []
-    asr = _load_model()
+    from backend.services.postcut_model import load
+    asr = load(model_name)
     wave = _read_pcm(video,spec,clock,run)
     neutral = _listen(asr,wave,0)
     results = []

@@ -119,3 +119,7 @@ h1 { margin:.18em 0 .3em; font-size:clamp(26px,3.2vw,43px); letter-spacing:-.03e
 #proofModelStatus { margin:.3rem 0; }
 
 .cue-tools{display:grid;align-content:start;gap:.25rem}.cue-tools button{font-size:.9em}#ctxRows li{padding-block:.5rem}#ctxRows button{margin:.2rem}
+
+.winner-link {display:block;margin:1rem 0;padding:1rem 1.25rem;background:var(--soft);border:1px solid var(--accent);border-radius:10px;font-size:1.1rem;font-weight:700;text-decoration:none}
+#moreResults {margin-block:1.2rem}#moreResults>summary{cursor:pointer;font-weight:600}#moreResults .result-head{margin-top:1rem}
+#adjustHelp {margin-top:1rem}#detailAdjust {margin-left:auto}

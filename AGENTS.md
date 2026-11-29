@@ -16,6 +16,8 @@ Read [docs/TESTING_ACCEPTANCE.md](docs/TESTING_ACCEPTANCE.md) before changing co
 
 ## Local-first derivative scope (2026-11-25)
 
+- For daily use follow [the integrated workbench](docs/local-first/INTEGRATED_WORKBENCH.md): one registered local entry, pinned large-v3 from first transcript through final subtitle checks, a preserved V3 working version of legacy media, and an explicit export boundary. Historical small/A-B diagnostics remain readable and optional. A started one-click run is not evidence of a completed or human-approved preview; never relabel old media or results.
+
 - Start product/workflow discussions with the [local one-click editing brief](docs/local-first/README.md). It distinguishes the observed selection contract from the proposed default; a design decision is not evidence that the worker implements it yet. Keep the detailed privacy, testing and version requirements below.
 
 - The current selection and page contract is [whole-transcript selection](docs/local-first/WHOLE_TRANSCRIPT_SELECTION.md): read all source cue cores, synthesize an ordered full-scope brief, screen original passages with grounded evidence, rank before measuring candidate audio, review the cleaned body and separately review any moved hook. A complete, independently reviewed source-order candidate may be presented **as source order**, not mislabeled hook-first. Keep old v1 reports distinguishable. The landing page lists candidates; an individual candidate opens its own local detail URL. Never load private report text, transcripts, original frames or clips into Codex/CUA for quality inspection.

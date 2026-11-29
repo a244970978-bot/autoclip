@@ -2,7 +2,7 @@
 import hashlib
 import json
 import math
-from pathlib import Path
+from backend.services import postcut_model
 import re
 from subprocess import SubprocessError
 
@@ -32,17 +32,10 @@ def offsets(spec):
     return [f / 30 for f in clock]
 
 
-def decode(video, spec, run):
+def decode(video, spec, run, *, model_name="small"):
     """Produce PCM only in memory; each cut has the same tempo and padded frame duration as Studio."""
-    from backend.services.local_captions import digest
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
-    from faster_whisper import WhisperModel
     import numpy as np
-    base = Path(__file__).resolve().parents[2]
-    model = base / '.local/downloads/whisper'
-    pins = json.loads((base / 'backend/assets/local_captions/runtime-pins.json').read_text())['whisper_files']
-    if not pins or not all((model / f).is_file() and digest(model / f) == h for f,h in pins.items()):
-        raise CaptionError('model_changed')
     clock = offsets(spec)
     if clock[-1] > 160:
         return None
@@ -58,7 +51,7 @@ def decode(video, spec, run):
         if count-len(buf)>2: return None
         cuts.append(np.pad(buf,(0,count-len(buf))))
     wave=np.concatenate(cuts)
-    asr=WhisperModel(str(model),device='cpu',compute_type='int8',cpu_threads=4,local_files_only=True)
+    asr=postcut_model.load(model_name)
     reads=[]
     for size,guard in [(8,1.2),(12,1.8)]:
         words=[]
@@ -135,16 +128,16 @@ def adjustments(data, chapter, spec, reads):
     return checked,fixes
 
 
-def build_review(jobdir,data,jid,chapter,video,run,*,decoder=decode):
+def build_review(jobdir,data,jid,chapter,video,run,*,decoder=None, model_name="small"):
     spec=cut_spec(chapter['scenes'])
-    try:reads=decoder(video,spec,run)
+    try:reads=decoder(video,spec,run) if decoder else decode(video,spec,run,model_name=model_name)
     except (JobStopped,ProjectDeleted,CaptionError): raise
     except (OSError,ValueError,RuntimeError,ImportError,SubprocessError):reads=None
     complete=isinstance(reads,list) and len(reads)==2 and all(isinstance(v,list) and v for v in reads)
     checked,fixes=adjustments(data,chapter,spec,reads) if complete else (0,[])
     # Store no ASR alternatives, audio or generated wording. A cue may only be timed in its retained shot.
     evidence=dict(version=VERSION,source=data['source_sha256'],sub=data['subtitle_sha256'],job=jid,clip=chapter['id'],
-                  spec=signature(spec),complete=complete,checked=checked,fixes=fixes)
+                  postcut_asr=postcut_model.binding(model_name),spec=signature(spec),complete=complete,checked=checked,fixes=fixes)
     atomic(receipt_file(jobdir,chapter['id'],'final-caption-clock'),evidence)
     return {'complete':complete,'checked':checked,'aligned':len(fixes)}
 
@@ -155,7 +148,7 @@ def load_review(jobdir,data,jid,cid,scenes):
         if path.is_symlink() or not path.is_file() or path.stat().st_size>131072:return None
         r=json.loads(path.read_text())
         spec=cut_spec(scenes)
-        if (r['complete'] is not True or any(r[k]!=v for k,v in {'version':VERSION,'source':data['source_sha256'],
+        if (not postcut_model.compatible(r,data,jid) or r['complete'] is not True or any(r[k]!=v for k,v in {'version':VERSION,'source':data['source_sha256'],
                 'sub':data['subtitle_sha256'],'job':jid,'clip':cid,'spec':signature(spec)}.items())
                 or type(r['checked'])!=int or type(r['fixes'])!=list or not 0<=len(r['fixes'])<=r['checked']):return None
         rows={c['id']:c for c in data['cues']};seen=set()

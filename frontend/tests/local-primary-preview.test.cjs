@@ -189,10 +189,10 @@ test('an explicitly invalid editing request can never downgrade to the old hook-
 test('one-click sends exactly the entered brief and does not change the draft during status refresh',async()=>{
   const v=ui();
   v.run(`current={id:'synthetic',jobs:[]}; $('oneClickBrief').value='   For a new listener.   ';
-    let calls=[]; api=async(path,body)=>{calls.push({path,body}); return path.endsWith('/one-click') ? {job:{id:'this-job'}} : current;};
+    let calls=[]; api=async(path,body)=>{calls.push({path,body}); return path.endsWith('/one-click?fresh_v3=true') ? {job:{id:'this-job'}} : current;};
     updateJobs=()=>{}; clearPreview=()=>{};drawCandidateChoices=()=>{};`);
   await v.run('startOneClick()');
-  assert.equal(v.run('JSON.stringify(calls[0])'),JSON.stringify({path:'/api/projects/synthetic/one-click',body:{brief:'For a new listener.'}}));
+  assert.equal(v.run('JSON.stringify(calls[0])'),JSON.stringify({path:'/api/projects/synthetic/one-click?fresh_v3=true',body:{brief:'For a new listener.'}}));
   assert.equal(v.run('requestedPick.job'),'this-job');
   assert.equal(v.run("$('oneClickBrief').value"),'   For a new listener.   ');
 });
@@ -533,4 +533,67 @@ test('a recognized component can be auditioned without filling the missing prefi
  let seek;ctxListen=(a,b)=>{seek=[a,b]};buttons.find(e=>e.textContent.startsWith('仪表')).onclick();`);
  assert.equal(v.run('JSON.stringify(seek)'),'[12.5,14.9]');
  assert.ok(v.run("!buttons.some(e=>e.textContent.startsWith('XR')) && !captionEdits.size"));
+});
+test('integrated one-click highlights only a checked winner and distinguishes historical processing',()=>{
+ const v=ui();put(v,record);
+ assert.equal(v.run("pipelineName({pipeline:'integrated_v3_1',hearing_model:'large-v3'})"),'Whisper large-v3');
+ assert.equal(v.run("pipelineName({hearing_model:'large-v3'})"),'');
+ assert.equal(v.run("pipelineName({pipeline:'integrated_v3_1',hearing_model:'small'})"),'');
+ assert.equal(v.run("$('winnerLink').href"),'/projects/project/clips/job/B?play=1');
+ v.run('report.primary_pick=null;drawCandidateChoices()');assert.equal(v.run("$('winnerLink').hidden"),true);
+});
+test('staging an exact candidate for adjustment does not save, rerun, export or flatten the camera',()=>{
+ const v=ui('/projects/'+linkPid+'/clips/'+linkJob+'/R01');
+ v.run(`current={id:'${linkPid}',jobs:[],revision:2,plan_hash:'saved',draft:{scenes:[{id:'other'}]}};
+ const original={scenes:[{id:'s',start:4,end:8,tempo:1.1,punch:1.3,framing_windows:[{start:1,end:2}]}],aspect:'original',subtitle_style:'clean',subtitles:true};
+ activePreview={job_id:'${linkJob}',chapter_id:'R01',revision:2,draft:original,track:{source:[],output:[]},timing_review:'A',term_review:'B'};
+ detailChoice={choice:{id:'R01'},primary:true};const calls=[];api=async(...q)=>calls.push(q);showPlan=()=>{};drawScenes=()=>{};updateTrack=()=>{};
+ $('video').pause=()=>{};$('manual').scrollIntoView=()=>{};globalThis.structuredClone=v=>JSON.parse(JSON.stringify(v));
+ beginCandidateAdjust();`);
+ assert.equal(v.run('localDraft.scenes[0].id'),'s');assert.equal(v.run('localDraft.scenes[0].framing_windows.length'),1);
+ assert.equal(v.run('current.draft.scenes[0].id'),'other');assert.equal(v.run('calls.length'),0);
+ v.run("localDraft.scenes[0].start=5");assert.equal(v.run('original.scenes[0].start'),4);
+ assert.equal(v.run('seedTrack()'),null);
+});
+test('one explicit action transfers to the named V3 workspace, not an older job or its recommendation',async()=>{
+ const v=ui();v.run(`current={id:'${linkPid}',jobs:[]};let calls=[];
+ $('oneClickBrief').value='For a newcomer';updateJobs=()=>{};updateOneClick=()=>{};clearPreview=()=>{};
+ api=async(path,body)=>{calls.push([path,body]);return {project_id:'f'.repeat(32),job:{id:'b'.repeat(32)}};};
+ listProjects=async()=>[{id:'f'.repeat(32)}];loadProject=async(p,j)=>{calls.push([p,j]);};`);
+ await v.run('startOneClick()');
+ assert.equal(v.run('calls.length'),2);
+ assert.equal(v.run('JSON.stringify(calls[1])'),JSON.stringify(['f'.repeat(32),'b'.repeat(32)]));
+ assert.equal(v.run("briefDrafts.get('f'.repeat(32))"),'For a newcomer');
+});
+test('an existing manual draft requires separate approval before saving a candidate adjustment',async()=>{
+ const v=ui();v.run(`current={id:'p',revision:4,plan_hash:'old',draft:{scenes:[{id:'old'}]}};localDraft={scenes:[{id:'new'}]};
+ candidateEdit={seed:{draft:localDraft,track:{}},revision:4,previousHash:'old'};const writes=[];window.confirm=()=>false;
+ clearPreview=()=>{};api=async(...args)=>writes.push(args);`);
+ await assert.rejects(v.run('savePlan()'),/cancelled/);
+ assert.equal(v.run('writes.length'),0);assert.equal(v.run('current.plan_hash'),'old');
+});
+test('changing the cut never previews subtitles from an unrelated saved draft',async()=>{
+ const v=ui();v.run(`localDraft={scenes:[{id:'k',start:0,end:4}]};current={track:{}};dirty=true;
+ candidateEdit={seed:{draft:{scenes:[{id:'k',start:0,end:3}]},track:{source:[]}}};let saves=0;
+ savePlan=async()=>saves++;$('video').play=async()=>{};`);
+ await assert.rejects(v.run('playDraft()'),/unified_save_cut/);assert.equal(v.run('saves'),0);
+});
+test('all locales have the same integrated controls and no comparison on the main path',()=>{
+ const locales=JSON.parse(readFileSync(path.join(__dirname,'../../backend/assets/local_captions/locales.json'),'utf8'));
+ const keys=Object.keys(locales.zh).filter(k=>k.startsWith('unified_')).sort();assert.ok(keys.length>=7);
+ for(const es of Object.values(locales)){assert.deepEqual(Object.keys(es).filter(k=>k.startsWith('unified_')).sort(),keys);for(const k of keys)assert.ok(es[k]?.trim());}
+ const html=readFileSync(path.join(__dirname,'../../backend/assets/local_captions/index.html'),'utf8');
+ const overview=html.split('<section id="overview"')[1].split('</section>')[0];
+ assert.match(overview,/<button[^>]*id="oneClick"/);assert.doesNotMatch(overview,/<select|id="ctxTerm"|id="proofLarge"/);
+});
+test('an overview run link accepts exactly its V3 execution or its V3 analysis handoff, with no fallback',()=>{
+ const v=ui();v.run(`const p='a'.repeat(32),j='b'.repeat(32),a='c'.repeat(32), q=s=>requestedRun(new URLSearchParams(s));
+ const pin=q({project:p,run:j}), tjob={id:j,kind:'transcribe',one_click:true,pipeline:'integrated_v3_1',hearing_model:'large-v3',status:'completed',one_click_next:a},
+ ajob={...tjob,id:a,kind:'analyze'}, project={id:p,jobs:[tjob,ajob]};`);
+ assert.equal(v.run("matchingRun(project,pin).id"),'c'.repeat(32));assert.equal(v.run("matchingRun(project,q({project:p,run:a})).id"),'c'.repeat(32));
+ for(const change of ["project.id='f'.repeat(32)","project.jobs.push({...ajob,id:'f'.repeat(32)})","delete tjob.pipeline","ajob.kind='term_context'","ajob.rehear_from='old'","tjob.one_click_next='wrong'"]){
+   assert.equal(v.run(`(()=>{const project=structuredClonePlaceholder();${change.replaceAll('tjob.','project.jobs[0].').replaceAll('ajob.','project.jobs[1].')};return matchingRun(project,pin)})()`.replace('structuredClonePlaceholder()','JSON.parse(JSON.stringify({id:p,jobs:[tjob,ajob]}))')),null);
+ }
+ assert.ok(v.run("q('project='+p+'&run='+j+'&run='+a).invalid && q('project=x&run='+j).invalid"));
+ assert.equal(v.run("transcriptionProgress({done:4,total:33})"),'one_click_asr · 4/33');assert.equal(v.run("transcriptionProgress({done:0,total:0})"),'one_click_asr');
 });

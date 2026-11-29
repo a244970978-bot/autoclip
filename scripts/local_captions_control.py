@@ -9,6 +9,7 @@ import signal
 import shlex
 import socket
 import subprocess
+import stat
 import sys
 import tempfile
 import time
@@ -31,26 +32,151 @@ def owned(pid, data):
     return 'backend.local_captions_app' in p.stdout and '--data-dir ' + str(data) + ' ' in p.stdout
 
 
+def valid_port(port):
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError('Invalid local workspace port')
+    return port
+
+
+def registered_folder(root, rel):
+    private = root / '.local'
+    if (not isinstance(rel,str) or not rel or len(rel)>1024 or Path(rel).is_absolute()
+            or any(n in ('', '.', '..') or any(ord(c)<32 or c in ':\\' for c in n)
+                   for n in rel.split('/'))):
+        raise ValueError('Invalid local workspace selection')
+    target = private / rel
+    for folder in (private, *(private.joinpath(*rel.split('/')[:i+1]) for i in range(len(rel.split('/')))),
+                   target/'projects',target/'runtime'):
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError('Selected local workspace is missing or changed; select it again explicitly')
+    st = target.stat()
+    return target, [st.st_dev, st.st_ino]
+
+
+def select_workspace(root, data, port):
+    # Persist a local directory choice, not a URL, video id, caption, model or process identity.
+    valid_port(port)
+    private = root / '.local'
+    rel = Path(os.path.abspath(data)).relative_to(private).as_posix()
+    _, ident = registered_folder(root, rel)
+    target = private / 'main-workbench.json'
+    with tempfile.NamedTemporaryFile('w',dir=private,delete=False) as f:
+        json.dump(dict(version=1,directory=rel,port=port,identity=ident),f)
+        temp = Path(f.name)
+    try:
+        os.replace(temp,target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def workspace_target(root, data, port):
+    private = root / '.local'
+    if private.is_symlink():
+        raise ValueError('Private runtime root may not be a symlink')
+    if data is not None:  # An explicit test or historical workspace never changes the shortcut.
+        path = Path(data).resolve()
+        if path==private or private not in path.parents:
+            raise ValueError('Private runtime data must remain under the project .local directory')
+        return path, valid_port(19784 if port is None else port)
+    rec = private/'main-workbench.json'
+    try:
+        if rec.is_symlink():
+            raise ValueError('Unsafe local workspace selection')
+        fd=os.open(rec,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0))
+    except FileNotFoundError:
+        return private/'caption-workspace', valid_port(19784 if port is None else port)
+    with os.fdopen(fd,'rb') as f:
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size>4096:
+            raise ValueError('Invalid local workspace selection')
+        r=json.loads(f.read(4097))
+    if (not isinstance(r,dict) or set(r)!={'version','directory','port','identity'} or type(r['version']) is not int
+            or r['version']!=1 or not isinstance(r['identity'],list) or len(r['identity'])!=2 or
+            not all(type(n) is int for n in r['identity'])):
+        raise ValueError('Invalid local workspace selection')
+    selected, identity=registered_folder(root,r['directory'])
+    if identity!=r['identity']:
+        raise ValueError('Selected workspace was moved or replaced; select it again explicitly')
+    return selected, valid_port(r['port'] if port is None else port)
+
+
+def listener_matches(pid, port):
+    # A recorded URL (even on loopback) does not prove it belongs to this owned process.
+    if type(pid) is not int or pid<=1:return False
+    p=subprocess.run(['/usr/sbin/lsof','-nP','-a','-p',str(pid),'-iTCP','-sTCP:LISTEN','-Fn'],
+                     capture_output=True,text=True)
+    return p.returncode==0 and {v[1:] for v in p.stdout.splitlines() if v.startswith('n')}=={f'127.0.0.1:{port}'}
+
+
+def running_url(state, port):
+    url=f'http://127.0.0.1:{valid_port(port)}'
+    if state.get('url')!=url or not listener_matches(state.get('pid'),port):
+        raise RuntimeError('The selected local workspace listener cannot be verified; no page was opened')
+    return url
+
+
+def link_optional_small(root, data):
+    # Only a verified existing local ASR cache is linked. Missing weights fail inside the UI.
+    model = root / '.local/downloads/whisper'
+    if (model / 'model.bin').is_file():
+        if not all((model / name).is_file() and sha(model / name) == expected for name, expected in PINS['whisper_files'].items()):
+            return False
+        snapshot = data / 'whisper-models/hub/models--Systran--faster-whisper-small/snapshots/536b0662742c02347bc0e980a01041f333bce120'
+        snapshot.mkdir(parents=True, exist_ok=True)
+        for name in ['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt']:
+            if not (model / name).is_file():
+                return False
+            link = snapshot / name
+            if not link.exists():
+                link.symlink_to(model / name)
+            if link.resolve() != (model / name).resolve():
+                return False
+        refs = snapshot.parent.parent / 'refs'
+        refs.mkdir(exist_ok=True)
+        (refs / 'main').write_text(snapshot.name)
+        return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['start', 'stop', 'status'])
-    parser.add_argument('--data-dir', type=Path, default=ROOT / '.local/caption-workspace')
-    parser.add_argument('--port', type=int, default=19784)
+    parser.add_argument('action', choices=['start', 'stop', 'status','select'])
+    parser.add_argument('--data-dir',type=Path)
+    parser.add_argument('--port',type=int)
     args = parser.parse_args()
-    data = args.data_dir.resolve()
     try:
-        data.relative_to(ROOT / '.local')
-    except ValueError:
-        parser.error('Private runtime data must remain under the ignored project .local directory')
+        if args.action=='select':
+            if args.data_dir is None or args.port is None:
+                parser.error('Pass an existing local workspace and its explicit port')
+            select_workspace(ROOT,args.data_dir,args.port)
+            print('Local AutoClip workspace selected. No media copied or service started.')
+            return 0
+        data,port=workspace_target(ROOT,args.data_dir,args.port)
+    except (ValueError,OSError) as error:
+        parser.error(str(error))
+    # Hold the workspace start/stop lock across the listener check and broker creation.
+    # Repeated double-clicks join the same actual workspace instead of racing for its port.
+    if sys.platform!='darwin':
+        parser.error('This launcher has only been implemented for macOS sandbox-exec')
+    import fcntl
+    runtime=data/'runtime'
+    if runtime.is_symlink():parser.error('Invalid local runtime directory')
+    runtime.mkdir(parents=True,exist_ok=True)
+    with os.fdopen(os.open(runtime/'controller.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'ab') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        return run_workspace(args.action,data,port)
+
+
+def run_workspace(action, data, port):
     runtime = data / 'runtime'
     runtime.mkdir(parents=True, exist_ok=True)
     statefile = runtime / 'server.json'
     state = json.loads(statefile.read_text()) if statefile.exists() else {}
     alive = bool(state.get('pid') and owned(state['pid'], data))
-    if args.action == 'status':
-        print(json.dumps({'status': 'running' if alive else 'stopped', 'url': state.get('url')}))
+    if action == 'status':
+        print(json.dumps({'status': 'running' if alive else 'stopped', 'url': running_url(state,port) if alive else None}))
         return 0
-    if args.action == 'stop':
+    if action == 'stop':
         if alive:
             os.kill(state['pid'], signal.SIGTERM)
             for _ in range(200):
@@ -76,18 +202,14 @@ def main():
         print('stopped')
         return 0
     if alive:
-        print(state['url'])
+        print(running_url(state,port))
         return 0
-    if sys.platform != 'darwin':
-        parser.error('This launcher has only been implemented for macOS sandbox-exec')
-    if not 1024 <= args.port <= 65535:
-        parser.error('Invalid port')
     probe = socket.socket()
     try:
         # Match the HTTP listener: old loopback connections in TIME_WAIT
         # must not block an immediate controlled restart after a code change.
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(('127.0.0.1', args.port))
+        probe.bind(('127.0.0.1', port))
         probe.listen(1)  # Still reject a live listener; do not use SO_REUSEPORT.
     finally:
         probe.close()
@@ -119,24 +241,12 @@ def main():
     isolated_home = runtime / 'home'
     isolated_home.mkdir(exist_ok=True)
     (data / 'tmp').mkdir(exist_ok=True)
-    # Only a verified existing local ASR cache is linked. Missing weights fail inside the UI.
-    model = ROOT / '.local/downloads/whisper'
-    if (model / 'model.bin').is_file():
-        if not all((model / name).is_file() and sha(model / name) == expected for name, expected in PINS['whisper_files'].items()):
-            raise RuntimeError('Approved ASR files changed; no download or cloud fallback was attempted')
-        snapshot = data / 'whisper-models/hub/models--Systran--faster-whisper-small/snapshots/536b0662742c02347bc0e980a01041f333bce120'
-        snapshot.mkdir(parents=True, exist_ok=True)
-        for name in ['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt']:
-            if not (model / name).is_file():
-                raise RuntimeError('Approved ASR cache incomplete; no download was attempted')
-            link = snapshot / name
-            if not link.exists():
-                link.symlink_to(model / name)
-            if link.resolve() != (model / name).resolve():
-                raise RuntimeError('Unexpected ASR cache link')
-        refs = snapshot.parent.parent / 'refs'
-        refs.mkdir(exist_ok=True)
-        (refs / 'main').write_text(snapshot.name)
+    # Legacy, explicitly chosen small checks remain optional; an unavailable small
+    # model cannot block the integrated V3 entry or trigger a fallback.
+    try:
+        link_optional_small(ROOT,data)
+    except OSError:
+        pass
     env = {'PATH': '/usr/bin:/bin:/usr/sbin', 'HOME': str(isolated_home), 'TMPDIR': str(data / 'tmp'),
            'AUTOCLIP_DATA_DIR': str(data), 'AUTOCLIP_APP_DIR': str(data), 'APP_DIR': str(data),
            'LOG_FILE': str(runtime / 'application.log'), 'AUTOCLIP_FFMPEG_PATH': str(binaries / 'ffmpeg'),
@@ -145,7 +255,7 @@ def main():
            'PYTHONDONTWRITEBYTECODE': '1', 'REDIS_URL': 'redis://127.0.0.1:1/0'}
     cmd = ['/usr/bin/sandbox-exec', '-f', str(parent_profile), str(python), '-B', '-m',
            'backend.local_captions_app', '--data-dir', str(data), '--worker-profile', str(worker_profile),
-           '--port', str(args.port)]
+           '--port', str(port)]
     with (runtime / 'server.stdout').open('ab') as out, (runtime / 'server.stderr').open('ab') as err:
         proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=out, stderr=err, start_new_session=True)
     for _ in range(100):
@@ -153,7 +263,7 @@ def main():
             raise RuntimeError('Workspace startup failed; inspect private runtime logs')
         sock = socket.socket(); sock.settimeout(.1)
         try:
-            sock.connect(('127.0.0.1', args.port))
+            sock.connect(('127.0.0.1', port))
             break
         except OSError:
             time.sleep(.1)
@@ -182,9 +292,9 @@ def main():
         analysis = subprocess.Popen([*broker_cmd[:2], str(ai_profile), *broker_cmd[3:], '--analysis'],
                                     cwd=ROOT, env=ai_env, stdout=log, stderr=log, start_new_session=True)
     state = {'pid': proc.pid, 'broker_pid': broker.pid, 'analysis_pid': analysis.pid,
-             'socket_directory': str(socket_dir), 'url': f'http://127.0.0.1:{args.port}', 'status': 'running'}
+             'socket_directory': str(socket_dir), 'url': f'http://127.0.0.1:{port}', 'status': 'running'}
     statefile.write_text(json.dumps(state) + '\n')
-    print(state['url'])
+    print(running_url(state,port))
     return 0
 
 

@@ -54,20 +54,16 @@ def review_notes(cues, readings):
     return notes
 
 
-def relisten(video, cues, run):
+def relisten(video, cues, run, *, model_name="small"):
     """Bounded CPU re-decode using the installed, pinned Whisper. No automatic replacement."""
-    import json, math
-    from pathlib import Path
+    import math
     import numpy as np
-    from faster_whisper import WhisperModel
-    from backend.services.local_captions import digest
+    from backend.services.postcut_model import load
     from backend.utils.ffmpeg_utils import get_ffmpeg_path
-    root=Path(__file__).resolve().parents[2];m=root/'.local/downloads/whisper'
-    pins=json.loads((root/'backend/assets/local_captions/runtime-pins.json').read_text())['whisper_files']
-    if not cues or not all((m/f).is_file() and digest(m/f)==h for f,h in pins.items()):return None
+    if not cues:return None
     lo,hi=cues[0]['start'],cues[-1]['end']
     if hi-lo>158:return None
-    model=WhisperModel(str(m),device='cpu',compute_type='int8',cpu_threads=4,local_files_only=True)
+    model=load(model_name)
     passes=[]
     for sec,guard in ((8,1.4),(12,1.8)):
         words=[]

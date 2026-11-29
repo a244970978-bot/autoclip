@@ -356,7 +356,7 @@ class CaptionWorkspace:
     def start_job(self, pid, kind, *, plan_hash=None, approved=False, scope=None, proof_model='small'):
         with self.lock:
             self.idle()
-            return self._enqueue(self.load(pid), kind, plan_hash=plan_hash, approved=approved, scope=scope,proof_model=proof_model)
+            return self._enqueue(self.load(pid), kind, integrated=kind=='transcribe', plan_hash=plan_hash, approved=approved, scope=scope,proof_model=proof_model)
 
     def term_context(self,pid,revision,items,model):
         from backend.services.term_context_task import validate
@@ -380,18 +380,18 @@ class CaptionWorkspace:
                 job = next(j for j in data['jobs'] if j['id'] == self.active['job'])
                 if job['status'] in ('queued', 'running') and not self.active['cancel'].is_set():
                     if job.get('one_click') is True:
-                        if job.get('editing_request') != request or job.get('hearing_policy') != 'opening_claim_v1':
+                        if job.get('pipeline')!='integrated_v3_1' or job.get('hearing_model')!='large-v3' or job.get('editing_request') != request or job.get('hearing_policy') != 'opening_claim_v1':
                             # In-flight work is immutable. Never acknowledge an old brief as this one.
                             raise CaptionError('busy')
                         return job
-                    if job['kind'] == 'transcribe' and not data['cues']:
+                    if job['kind'] == 'transcribe' and not data['cues'] and job.get('pipeline')=='integrated_v3_1' and job.get('hearing_model')=='large-v3':
                         # The worker needs no new inputs. _run reloads this unconditional
                         # follow-on intent when it accepts the completed transcription.
                         job.update(one_click=True, editing_request=request, hearing_policy='opening_claim_v1')
                         self.put(data)
                         return job
             self.idle()
-            return self._enqueue(data, 'analyze' if data['cues'] else 'transcribe', one_click=True,
+            return self._enqueue(data, 'analyze' if data['cues'] else 'transcribe', one_click=True, integrated=True,
                                  editing_request=request)
 
     def rehear(self, pid, jid, *, model_name='small'):
@@ -421,7 +421,7 @@ class CaptionWorkspace:
                                  polish_input=dict(report, chapters=initial), editing_request=report.get('editing_request'))
 
     def _enqueue(self, data, kind, *, plan_hash=None, approved=False, scope=None,
-                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small', proof_model='small', term_request=None):
+                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small', proof_model='small', term_request=None,integrated=False):
         """Queue with self.lock held. A continuation and its link are persisted together."""
         self.idle()
         pid = data['id']
@@ -458,6 +458,10 @@ class CaptionWorkspace:
         track = self.saved_track(data) if kind=='render' else None
         self.space(max(256 * 1024**2, int(track['duration'] * 8 * 1024**2)) if track else 512 * 1024**2)
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
+        if integrated:
+            from backend.services.integrated_v3 import PIPELINE,MODEL,vocabulary_key
+            if kind not in ('transcribe','analyze') or rehear_from or polish_input:raise CaptionError('invalid_job')
+            job.update(pipeline=PIPELINE,hearing_model=MODEL,workflow_lexicon=vocabulary_key(self.path(pid)))
         if term_request is not None:job['term_request']=term_request
         if kind=='proofread' and proof_model!='small':job['proof_model']=proof_model
         if one_click:
@@ -501,7 +505,7 @@ class CaptionWorkspace:
         # project's just-transcribed cues between transcription and analysis.
         self.active = None
         try:
-            self._enqueue(data, 'analyze', one_click=True, previous=job,
+            self._enqueue(data, 'analyze', one_click=True, previous=job, integrated=job.get('pipeline')=='integrated_v3_1',
                           editing_request=job.get('editing_request'))
         except (CaptionError, OSError, RuntimeError) as error:
             if isinstance(error, CaptionError):
@@ -555,7 +559,14 @@ class CaptionWorkspace:
                 if code or result.get('status') != 'completed':
                     raise CaptionError(result.get('error', 'worker_failed'))
                 if job['kind'] == 'transcribe':
+                    if job.get('pipeline')=='integrated_v3_1':
+                        grid=result.get('grid_checksum')
+                        if not isinstance(grid,str) or not re.fullmatch(r'[a-f0-9]{64}',grid):raise CaptionError('revision_conflict')
+                        job['grid_checksum']=grid
                     self.finish_transcript(data, self.path(pid) / 'raw/input.srt')
+                    if job.get('pipeline')=='integrated_v3_1':
+                        job['subtitle_sha256']=data['subtitle_sha256']
+                        data['transcript_model']={'name':'large-v3','source_job':jid,'original_subtitle':data['original_srt_sha256']}
                 if job['kind']=='term_context':
                     chk=result.get('term_checksum')
                     if not isinstance(chk,str) or not re.fullmatch('[a-f0-9]{64}',chk):raise CaptionError('revision_conflict')
@@ -716,6 +727,7 @@ class CaptionWorkspace:
         if (not isinstance(report, dict) or not isinstance(report.get('chapters'), list)
                 or report.get('editing_request') != match.get('editing_request')
                 or report.get('hearing_policy') != match.get('hearing_policy')
+                or report.get('pipeline')!=match.get('pipeline')
                 or report.get('hearing_model','small') != match.get('hearing_model','small')):
             # Never serve an older or different brief's report as this job's recommendation.
             # Historical jobs without the field still read their original reports.

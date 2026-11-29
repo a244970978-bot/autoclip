@@ -180,9 +180,17 @@ def test_invalid_media_rolls_back_import(workspace):
 
 
 def test_missing_local_model_fails_without_success_or_download(workspace, fixture_media):
+    # A developer may have an approved V3 in the repo's private model directory; keep this
+    # missing-bundle check deterministic without touching it or adding a runtime path override.
+    workspace.profile=Path('fixture-broker')
     with fixture_media[0].open('rb') as stream:
         data = workspace.import_stream(stream, 'synthetic.mp4')
     job = data['jobs'][0]
+    import os
+    path=workspace.path(data['id'])/'metadata'/('job-'+job['id'])/'task.json'
+    run="from pathlib import Path;from backend.services import local_hearing_model as m;m.ROOT=Path('no-synthetic-models-here');from backend.local_captions_worker import main;raise SystemExit(main())"
+    result=subprocess.run([sys.executable,'-B','-c',run,str(path),str(os.getpid())],timeout=20,capture_output=True)
+    assert result.returncode==1
     result = wait_job(workspace, data['id'], job['id'])
     assert result['status'] == 'failed' and result['error'] == 'model_unavailable'
     assert not workspace.load(data['id'])['cues']
@@ -273,7 +281,7 @@ def test_one_click_chains_existing_transcription_without_browser_and_never_rende
         source = workspace.path(pid)
         (source / 'raw/input.srt').write_bytes(fixture_media[1].read_bytes())
         tp = source / 'metadata' / ('job-' + transcribe['id'])
-        atomic(tp / 'result.json', json.loads('{"status":"completed","seconds":1}'))
+        atomic(tp / 'result.json',dict(status='completed',seconds=1,grid_checksum='a'*64))
         # No HTTP poll, click, or request drives the transition.
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:

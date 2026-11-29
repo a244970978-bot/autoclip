@@ -192,8 +192,12 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
         return {'analysis': workspace.analysis(pid, job_id)}
 
     @app.post('/api/projects/{pid}/one-click')
-    def one_click(pid: str, body: EditingBrief | None = None):
-        return {'job': workspace.one_click(pid, brief=body.brief if body is not None else '')}
+    def one_click(pid: str, body: EditingBrief | None = None, fresh_v3: bool = False):
+        brief=body.brief if body is not None else ''
+        if fresh_v3:
+            from backend.services.integrated_v3 import route
+            return route(workspace,pid,brief)
+        return {'project_id':pid,'job': workspace.one_click(pid,brief=brief)}
 
     @app.post('/api/projects/{pid}/term-context')
     def check_local_terms(pid: str, body: TermContextRequest):

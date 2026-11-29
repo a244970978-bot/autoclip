@@ -33,7 +33,7 @@ def test_one_click_carries_normalized_request_across_pending_asr(workspace, fixt
         assert post(text).json()['job']['id'] == first['id']
         assert post('换一个受众').status_code == 409
         (path / 'raw/input.srt').write_bytes(fixture_media[1].read_bytes())
-        atomic(path / 'metadata' / ('job-'+first['id']) / 'result.json', {'status': 'completed', 'seconds': 1})
+        atomic(path / 'metadata' / ('job-'+first['id']) / 'result.json', {'status': 'completed', 'seconds': 1,'grid_checksum':'a'*64})
         for _ in range(100):
             jobs = workspace.load(pid)['jobs']
             if len(jobs) == 2:
@@ -105,4 +105,7 @@ def test_old_or_different_report_cannot_answer_current_request(workspace, projec
     atomic(folder / 'chapters.json', dict(report, editing_request=job['editing_request']))
     assert workspace.analysis(pid, job['id']) is None  # Old text-only job must not impersonate the newer policy.
     atomic(folder / 'chapters.json', dict(report, editing_request=job['editing_request'],hearing_policy=job['hearing_policy']))
+    assert workspace.analysis(pid, job['id']) is None  # No integrated model attribution.
+    atomic(folder/'chapters.json',dict(report,editing_request=job['editing_request'],hearing_policy=job['hearing_policy'],
+                                       hearing_model=job['hearing_model'],pipeline=job['pipeline']))
     assert workspace.analysis(pid, job['id'])['editing_request'] == job['editing_request']

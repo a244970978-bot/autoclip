@@ -1,4 +1,6 @@
 """Private, revision-bound caption overlay. Never rewrite the transcript used to select the cut."""
+from backend.services import postcut_model
+
 import json
 import os
 import re
@@ -60,7 +62,7 @@ def _binding(data,jid,cid,scenes,terms,aliases):
                 job=jid,clip=cid,spec=signature(cut_spec(scenes)),vocab=signature([terms,aliases]))
 
 
-def build_review(jobdir,data,jid,cid,draft,video,run,*,decoder=None,corrector=None):
+def build_review(jobdir,data,jid,cid,draft,video,run,*,decoder=None,corrector=None,model_name="small"):
     from backend.services.caption_term_audio import decode_term_readings
     from backend.services.caption_term_correction import suggest_fixes
     path = receipt_file(jobdir,cid,'caption-terms')
@@ -73,7 +75,8 @@ def build_review(jobdir,data,jid,cid,draft,video,run,*,decoder=None,corrector=No
     evidence=_binding(data,jid,cid,draft['scenes'],names,aliases)
     fixes=[]; checked=0; heard=0; status='unavailable'; matched_terms=set()
     try:
-        listens=(decoder or decode_term_readings)(video,draft,data['cues'],names,run)
+        args=(video,draft,data['cues'],names,run)
+        listens=decoder(*args) if decoder else decode_term_readings(*args,model_name=model_name)
         for n,rows,pair,scoped in listens:
             if not pair or len(pair)!=2 or not pair[0]: continue
             heard+=len(rows)
@@ -88,7 +91,7 @@ def build_review(jobdir,data,jid,cid,draft,video,run,*,decoder=None,corrector=No
         raise
     except (OSError,ValueError,RuntimeError,ImportError,SubprocessError):
         fixes=[]; checked=heard=0; matched_terms.clear()
-    evidence.update(status=status,checked=checked,heard=heard,fixes=fixes)
+    evidence.update(postcut_asr=postcut_model.binding(model_name),status=status,checked=checked,heard=heard,fixes=fixes)
     evidence['checksum']=signature(evidence)
     atomic(path,evidence)
     return {'status':status,'checked':checked,'heard':heard,'corrected':len(fixes),'term_count':len(names),
@@ -98,7 +101,7 @@ def build_review(jobdir,data,jid,cid,draft,video,run,*,decoder=None,corrector=No
 def load_review(jobdir,data,jid,cid,scenes):
     try:
         r=_json_file(receipt_file(jobdir,cid,'caption-terms'),256*1024)
-        if not isinstance(r,dict):return None
+        if not isinstance(r,dict) or not postcut_model.compatible(r,data,jid):return None
         checksum=r.pop('checksum',None)
         if checksum!=signature(r):return None
         names,aliases=vocabulary(jobdir.parent)

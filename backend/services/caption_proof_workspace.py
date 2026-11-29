@@ -43,8 +43,9 @@ def read_proof(project,data,jid):
             st=os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_REPORT:raise ValueError
             receipt=json.loads(f.read(MAX_REPORT+1))
-        name=owner.get('proof_model','small') if owner['kind']=='proofread' else 'small'
-        if (not valid_revision(receipt,data,expected_model=name) or (name=='large-v3' and
+        from backend.services.integrated_v3 import source_model
+        name=owner.get('proof_model','small') if owner['kind']=='proofread' else source_model(owner)
+        if (not valid_revision(receipt,data,expected_model=name) or (name=='large-v3' and owner['kind']=='proofread' and
                 receipt['checksum']!=owner.get('proof_checksum')) or (owner['kind']=='analyze' and
                 receipt['checksum']!=owner['source_proof_checksum'])):raise ValueError
         return receipt
