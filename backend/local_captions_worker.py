@@ -21,6 +21,7 @@ def main():
     result = {'status': 'failed', 'error': 'worker_failed'}
     source_proof_summary = None
     proof_checksum = None
+    term_checksum = None
 
     def no_connections(event, args):
         if event == 'socket.connect' and not (job['kind'] == 'analyze' and
@@ -44,6 +45,9 @@ def main():
     project = root / 'projects' / data['id']
     video, subtitle = project / 'raw/input.mp4', project / 'raw/input.srt'
     try:
+        if job['kind'] == 'term_context':
+            from backend.services.term_source_stamp import capture, seal
+            term_stamp = capture(project)
         if digest(video) != data['source_sha256']:
             raise CaptionError('source_changed')
         if job['kind'] == 'transcribe':
@@ -60,6 +64,14 @@ def main():
             with reporting(lambda value: atomic(task_path.parent / 'progress.json', {'fraction': value})):
                 generate_subtitle_for_video(video, output_path=subtitle, method='whisper_local', model='small',
                                            language='zh', enable_fallback=False, enable_speaker_diarization=False)
+        elif job['kind']=='term_context':
+            from backend.core import project_cancellation
+            from backend.services.term_context_task import build
+            if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
+            with project_cancellation.bind(data['id']):
+                report=build(project,data,job,project_cancellation.run,progress=lambda done,total:
+                             atomic(task_path.parent/'progress.json',dict(phase='term_context',done=done,total=total)))
+            if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
         elif job['kind'] == 'proofread':
             from backend.core import project_cancellation
             from backend.services.caption_acoustic_revision import build_revision,valid_revision
@@ -200,7 +212,12 @@ def main():
                    'draft': data['draft'], 'timeline': task['track'], 'approval': 'explicit_local_export_request'})
         if digest(video) != data['source_sha256']:
             raise CaptionError('source_changed')
+        if job['kind'] == 'term_context':
+            report = seal(report, term_stamp, capture(project))
+            atomic(task_path.parent / 'term-context.json', report)
+            term_checksum = report['checksum']
         result = {'status': 'completed', 'seconds': round(time.monotonic() - started, 3)}
+        if term_checksum is not None:result['term_checksum']=term_checksum
         if proof_checksum is not None:result['proof_checksum']=proof_checksum
         if source_proof_summary and source_proof_summary['mode']=='generated':
             result['source_proof_checksum']=source_proof_summary['checksum']

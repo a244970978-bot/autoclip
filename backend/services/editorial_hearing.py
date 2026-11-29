@@ -222,7 +222,7 @@ def _judge(txt,literals,views,spans=None,decoded=None):
 
 
 class HearingSession:
-    def __init__(self,video,data,run,*,decoder=None,terms=None,model_name='small'):
+    def __init__(self,video,data,run,*,decoder=None,terms=None,aliases=None,model_name='small'):
         if model_name not in ('small','large-v3'):raise CaptionError('model_unavailable')
         self.model_name=model_name
         self.video,self.data,self.run=video,data,run
@@ -231,8 +231,8 @@ class HearingSession:
             p=Path(video)
             if p.name=='input.mp4' and p.parent.name=='raw':
                 from backend.services.caption_term_review import vocabulary
-                terms,_=vocabulary(p.parent.parent/'metadata')
-        self.terms=tuple(terms or ())
+                terms,aliases=vocabulary(p.parent.parent/'metadata')
+        self.terms=tuple(terms or ());self.aliases=dict(aliases or {})
 
     def _read(self,a,b):
         from backend.services.caption_term_audio import _listen, _load_model,HZ
@@ -268,7 +268,7 @@ class HearingSession:
             details={**_times(rows),'reads':0,'key_count':len(keys) if isinstance(keys,list) else 0,'passed':False}
             try: txt,literals=_literals(keys,rows,self.terms)
             except (ValueError,TypeError):outcomes[role]={**details,'reason':'invalid_keywords'};continue
-            views=[];decoded=[];spans=[]
+            views=[];decoded=[];spans=[];cuts=[];ranges=[]
             try:
                 cuts=_anchor_cuts(chapter,role,rows,data);spans=_spans(cuts)
                 a,b=rows[0]['start'],rows[-1]['end'];duration=data['info']['duration']
@@ -278,11 +278,20 @@ class HearingSession:
                     views=[_view(words,rows,cuts) for words in decoded]
             except (JobStopped,ProjectDeleted,ServiceRestarted,CaptionError):raise
             except (ValueError,TypeError,OSError,RuntimeError,SubprocessError,ImportError):pass
+            from backend.services.frozen_term_field import registered_context
+            windows=[dict(start=x,end=y,hinted=False,words=v) for (x,y),v in zip(ranges,decoded)]
+            left,right=(min(w['start'] for w in windows),max(w['end'] for w in windows)) if windows else (rows[0]['start'],rows[-1]['end'])
+            nearby=[v for v in data['cues'] if v['start']<right and v['end']>left]
+            named,working=registered_context(rows,nearby,cuts,windows,self.terms,self.aliases,data.get('revision'))
+            if working is not None and working!=decoded:
+                decoded=working
+                views=[_view(words,rows,cuts) for words in decoded]
             count=sum(bool(v[0]) for v in views)
             reason=_judge(txt,literals,views,spans,decoded) if count==2 else 'audio_unavailable'
             if reason in ('keyword_mismatch','keyword_uncertain','audio_unavailable'):
                 reason=_edge_reason(literals,views,decoded,spans) or reason
-            outcomes[role]={**details,'reads':count,'passed':reason=='matched','reason':reason}
+            if reason=='matched' and not named['gate_ok']:reason='keyword_uncertain'
+            outcomes[role]={**details,'reads':count,'passed':reason=='matched','reason':reason,'named_context':named}
         passed=all(a['passed'] for a in outcomes.values())
         receipt={**bound,'matcher_revision':MATCHER_REVISION,'model':self.model_name,'model_revision':(
                  'edaa852ec7e145841d8ffdb056a99866b5f0a478' if self.model_name=='large-v3' else 'local_small_pinned'),
@@ -314,6 +323,10 @@ def bound_hearing(receipt,chapter,data,keywords=None):
             if (item['reason'] not in REASONS or item['passed'] is not (item['reason']=='matched')
                 or any(item.get(k)!=v for k,v in _times(rows).items()) or type(item['reads']) is not int
                 or not 0<=item['reads']<=2): return False
+            if 'named_context' in item:
+                from backend.services.frozen_term_field import valid_named_context
+                n=item['named_context']
+                if not valid_named_context(n) or (item['passed'] and not n['gate_ok']):return False
             if item['passed']:
                 if item['reads']!=2 or not isinstance(keys,dict) or item['key_count']!=len(keys[role]):return False
                 _literals(keys[role],rows,())

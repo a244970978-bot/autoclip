@@ -1,6 +1,7 @@
 """Explicit local-only caption entry, separate from cloud-capable legacy startup."""
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 import argparse
 import json
 import os
@@ -51,6 +52,19 @@ class Approval(BaseModel):
 class EditingBrief(BaseModel):
     model_config = ConfigDict(extra='forbid')
     brief: str = Field(default='', strict=True, max_length=MAX_BRIEF_LENGTH)
+
+
+class TermAtCue(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    cue_id: str = Field(min_length=1,max_length=40)
+    term: str = Field(min_length=2,max_length=32)
+
+
+class TermContextRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=1,strict=True)
+    items: list[TermAtCue] = Field(min_length=1,max_length=4)
+    model: Literal['small','large-v3']
 
 
 class EmptyProofOptions(BaseModel):
@@ -180,6 +194,16 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     @app.post('/api/projects/{pid}/one-click')
     def one_click(pid: str, body: EditingBrief | None = None):
         return {'job': workspace.one_click(pid, brief=body.brief if body is not None else '')}
+
+    @app.post('/api/projects/{pid}/term-context')
+    def check_local_terms(pid: str, body: TermContextRequest):
+        return {'job':workspace.term_context(pid,body.revision,[v.model_dump() for v in body.items],body.model)}
+
+    @app.get('/api/projects/{pid}/term-context/{jid}')
+    def checked_local_terms(pid: str,jid: str):
+        from backend.services.term_context_task import checked
+        with workspace.lock:
+            return checked(workspace,workspace.load(pid),jid)
 
     @app.get('/api/proofread/models')
     def proof_models():

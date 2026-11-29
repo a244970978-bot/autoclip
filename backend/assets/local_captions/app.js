@@ -68,6 +68,7 @@ async function loadProject(pid) {
     if (current) briefDrafts.set(current.id, $('oneClickBrief').value);
     $('oneClickBrief').value = briefDrafts.get(pid) || '';
   }
+  if(current && current.id!==project.id)ctxReset();
   current = project; requestedPick = null; frameDirty = false; lexChanged = false;
   clearProof();closeProofModels();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
   startingOneClick = false; oneClickRequest = null; oneClickResult = null; activePreview = null; previewRequest = null;
@@ -590,11 +591,19 @@ function failedHearingReasons(choice){
   }
   return result;
 }
+function appendNamedContext(box,entry){
+  if(entry?.named_context?.version!==1 || !Array.isArray(entry.named_context.items))return;
+  for(const hint of entry.named_context.items.slice(0,12)){
+    if(typeof hint.term!=='string'||typeof hint.status!=='string')continue;
+    box.append(text('small',t('ctx_title')+' · '+hint.term+' · '+t('ctx_'+hint.status)));
+  }
+}
 function appendFailures(box,choice){
   const r=choice.preselection_review;
   if(!r||r.passed===true)return;
   const reasons=failedHearingReasons(choice);
   for(const v of reasons)box.append(text('p',t(v.role==='opening'?'hearing_opening':'evidence_claim')+' · '+t(v.key)));
+  for(const a of Object.values(r.audio?.anchors||{}))appendNamedContext(box,a);
   if(!reasons.length && typeof r.reason==='string' && r.reason.trim())box.append(text('p',r.reason));
 }
 function canRehear(report,job){
@@ -625,7 +634,7 @@ function drawDetail() {
       const review = choice.preselection_review;
       brief.append(text('strong',t('hearing_checked')), text('p',review.reason), text('small',t('hearing_scope')));
       for (const [key,label] of [['opening','hearing_opening'],['claim','evidence_claim']]) {
-        const entry=review.audio.anchors[key];
+        const entry=review.audio.anchors[key];appendNamedContext(brief,entry);
         const link=text('a',t(label)+' · '+editRange(entry)+' ↗');
         link.href=editorHref(current.id)+'?t='+entry.start;
         brief.append(link);
@@ -951,9 +960,9 @@ function updateJobs() {
   $('cancel').hidden = !active; $('retry').hidden = !!active || current.cues.length > 0;
   $('status').textContent = dirty ? t('有修改未保存 · 本机暂存') : active ? `${t(active.kind === 'render' ? '正在渲染' : active.kind === 'analyze' ? 'analysis_running' : '字幕')}…` : (current.jobs.at(-1)?.error ? friendly(current.jobs.at(-1).error) : t('完成'));
   updateOneClick(active);
-  if($('editor').open)syncProof().catch(fail);
+  if($('editor').open){syncProof().catch(fail);syncCtx().catch(fail);}
   $('editTab').hidden = false;
-  $('editTab').disabled = !current.cues.length || !!active && active.kind!=='proofread';
+  $('editTab').disabled = !current.cues.length || !!active && !['proofread','term_context'].includes(active.kind);
   $('analyze').disabled = !current.cues.length || !!active;
   if (active?.kind === 'analyze') {
     $('smartStatus').textContent = analysisProgress(active.progress);
@@ -1095,7 +1104,7 @@ function stopProofAudio(){
 }
 function auditionProofRow(row,state){
   if(!current || state!==proofState || !$('editor').open || document.hidden)return;
-  stopProofAudio();$('video').pause();
+  stopProofAudio();ctxStopAudio();$('video').pause();
   const a=$('proofAudio'), ticket=proofListen,path='/api/projects/'+current.id+'/source';
   const start=Math.max(0,row.start-.2),end=Math.min(current.info.duration,row.end+.3);
   const valid=()=>ticket===proofListen && state===proofState && $('editor').open && !document.hidden;
@@ -1212,6 +1221,117 @@ async function createProofCopy(){
   finally{proofWrite=null;if(load===projectLoad && state===proofState){drawProofRows();updateProofControls();}}
 }
 
+// A source-row investigation only. No new edit, recommendation or export.
+let ctxTarget=null, ctxReadKey='', ctxBusy=false, ctxTicket=0, ctxDisplay=null, ctxListenTicket=0;
+function ctxStopAudio(){
+  ++ctxListenTicket;const a=$('ctxAudio');a.onloadedmetadata=null;a.ontimeupdate=null;a.pause?.();
+}
+function ctxReset(){
+  ++ctxTicket;ctxReadKey='';ctxTarget=null;ctxDisplay=null;
+  $('ctxPanel').open=false;$('ctxRows').replaceChildren();$('ctxTerm').value='';
+  $('ctxCue').textContent='';$('ctxState').textContent='';ctxStopAudio();
+  $('ctxAudio').removeAttribute('src');$('ctxAudio').load();
+}
+function ctxListen(a,b){
+  if(!current || !$('editor').open || !Number.isFinite(a)||!Number.isFinite(b)||a<0||a>=b||b>current.info.duration+.001)return;
+  ctxStopAudio();const audio=$('ctxAudio'),pid=current.id,url='/api/projects/'+pid+'/source',ticket=ctxListenTicket;stopProofAudio();$('video').pause();
+  const valid=()=>current?.id===pid && $('editor').open && $('ctxPanel').open && ticket===ctxListenTicket && !document.hidden;
+  const when=()=>{if(!valid())return;audio.currentTime=a;audio.play().catch(fail);};
+  audio.ontimeupdate=()=>{if(!valid()||(!audio.seeking&&audio.currentTime>=b))ctxStopAudio();};
+  if(audio.getAttribute('src')!==url){audio.onloadedmetadata=when;audio.src=url;audio.load();}
+  else if(audio.readyState>=1)when();else audio.onloadedmetadata=when;
+}
+function selectCtxCue(cue, area){
+  ctxStopAudio();const selection=area.value.slice(area.selectionStart,area.selectionEnd).trim();
+  ctxTarget={id:cue.id,pid:current.id,rev:current.revision};
+  $('ctxCue').textContent=clockLabel(cue.start)+'–'+clockLabel(cue.end)+' · '+cue.text;
+  if(selection.length>=2 && selection.length<=32)$('ctxTerm').value=selection;else $('ctxTerm').value='';
+  $('ctxPanel').open=true;$('ctxTerm').focus();syncCtx().catch(fail);
+}
+function drawCtx(data){
+  const box=$('ctxRows');box.replaceChildren();
+  if(!data || data.revision!==current.revision||data.project!==current.id)return;
+  for(const item of data.items){
+    const c=current.cues.find(x=>x.id===item.cue_id),r=item.verdict;
+    if(!c||!r || !Array.isArray(item.source) || item.source[0]!==c.start || item.source[1]!==c.end)continue;
+    const row=document.createElement('li');row.append(text('strong',item.term+' · '+t('ctx_'+r.status)),text('p',clockLabel(c.start)+'–'+clockLabel(c.end)+' · '+c.text));
+    if(Array.isArray(r.times)&&r.times.length)row.append(text('small',r.times.map(x=>clockLabel(x[0])+'–'+clockLabel(x[1])).join(' / ')));
+    const timing=r.context_clock;
+    if(timing&&Number.isInteger(timing.before)&&Number.isInteger(timing.after)){
+      let msg=t('ctx_flanks')+' : '+timing.before+' / '+timing.after+' - '+t('ctx_clock_'+timing.kind);
+      if(timing.kind!=='insufficient'&&Number.isFinite(timing.median_offset))msg+=' ('+(timing.median_offset>0?'+':'')+timing.median_offset.toFixed(2)+' s)';
+      row.append(text('small',msg));
+    }
+    if(Array.isArray(item.parts)&&item.parts.length){
+      row.append(text('small',t('ctx_parts')+' · '+item.parts.map(p=>p.part+': '+t('ctx_'+p.status)).join(' / ')));
+      for(const p of item.parts){
+        const interval=p.times?.[0];
+        if(p.status!=='confirmed_here'||!Array.isArray(interval)||interval.length!==2||!interval.every(Number.isFinite))continue;
+        const [a,b]=interval;
+        const listen=text('button',p.part+' · '+clockLabel(a)+'–'+clockLabel(b));
+        listen.onclick=()=>ctxListen(Math.max(0,a-1),Math.min(current.info.duration,b+1));row.append(listen);
+      }
+    }
+    row.append(text('p',data.model+': '+item.heard.map(x=>x||'—').join(' / ')));
+    const play=text('button',t('ctx_play'));play.onclick=()=>ctxListen(Math.max(0,c.start-8),Math.min(current.info.duration,c.end+8));row.append(play);
+    if(Array.isArray(r.times)&&r.times.length){
+      const hear=text('button',t('ctx_at'));hear.onclick=()=>ctxListen(Math.max(0,r.times[0][0]-2),Math.min(current.info.duration,r.times[0][1]+2));row.append(hear);
+    }
+    const hint=item.sound_hint;
+    if(r.status!=='confirmed_here' && hint?.kind==='same_sound_near_cue' && hint.review_only===true && hint.spelling_confirmed===false && Array.isArray(hint.times) && hint.times.length===2
+      && hint.times.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=0&&p[1]>p[0]&&p[1]<=current.info.duration)){
+      const lo=Math.min(...hint.times.map(p=>p[0])),hi=Math.max(...hint.times.map(p=>p[1]));
+      const seek=text('button',t('ctx_phonetic_review')+' · '+clockLabel(lo)+'–'+clockLabel(hi));
+      seek.onclick=()=>ctxListen(Math.max(0,lo-1),Math.min(current.info.duration,hi+1));row.append(seek);
+    }
+    const s=r.suggestion;
+    if(r.status==='confirmed_here' && s && s.before===c.text && s.after!==s.before && s.cue_id===c.id && s.revision===current.revision){
+      const add=text('button',t('ctx_draft')+' · '+s.after);add.disabled=captionEdits.has(c.id);
+      add.onclick=async()=>{
+        const valid=()=>ctxDisplay===data&&$('editor').open&&current?.revision===data.revision&&current.id===data.project&&!lexChanged&&!captionEdits.has(c.id)&&c.original_text===c.text;
+        if(!valid())return;add.disabled=true;
+        try{
+          const fresh=await api('/api/projects/'+data.project+'/term-context/'+data.job,null,'GET');
+          if(!valid()||fresh.checksum!==data.checksum)return;
+          captionEdits.set(c.id,s.after);editorDirty=true;$('editCount').textContent=String(captionEdits.size);drawCues();
+        }catch(e){if(valid())$('editorError').textContent=friendly(e.message);}
+      };row.append(add);
+    }
+    box.append(row);
+  }
+}
+async function syncCtx(){
+  if(!$('editor').open || !$('ctxPanel').open || !current)return;
+  const pid=current.id,rev=current.revision,active=current.jobs.find(isActive);
+  const selected=current.jobs.findLast(j=>j.kind==='term_context'&&j.term_request?.revision===rev);
+  $('ctxRun').disabled=ctxBusy||!!active||hasChanges()||ctxTarget?.pid!==pid||ctxTarget?.rev!==rev||$('ctxTerm').value.trim().length<2;
+  $('ctxCancel').hidden=active?.kind!=='term_context';
+  if(!selected)return;
+  if(isActive(selected)||selected.status!=='completed'){
+    ctxReadKey='';ctxDisplay=null;$('ctxRows').replaceChildren();$('ctxState').textContent=isActive(selected)?t('加载中'):friendly(selected.error||'cancelled');return;
+  }
+  const key=pid+':'+rev+':'+selected.id;if(ctxReadKey===key)return;
+  const ticket=++ctxTicket;ctxReadKey=key;ctxDisplay=null;$('ctxRows').replaceChildren();$('ctxState').textContent=t('加载中');
+  try{
+    const data=await api('/api/projects/'+pid+'/term-context/'+selected.id,null,'GET');
+    if(ticket!==ctxTicket||current?.id!==pid||current.revision!==rev||!$('editor').open)return;
+    ctxDisplay=data;$('ctxState').textContent='';drawCtx(data);
+  }catch(e){if(ticket===ctxTicket)$('ctxState').textContent=friendly(e.message);}
+}
+async function postCtx(stop=false){
+  if(!current || ctxBusy||!$('editor').open)return;
+  const pid=current.id,rev=current.revision,active=current.jobs.find(isActive),term=$('ctxTerm').value.trim();
+  if(stop?active?.kind!=='term_context':!!active||hasChanges()||ctxTarget?.pid!==pid||ctxTarget.rev!==rev||term.length<2)return;
+  ctxBusy=true;$('ctxRun').disabled=true;
+  try{
+    if(stop)await api('/api/projects/'+pid+'/jobs/'+active.id+'/cancel',{});
+    else await api('/api/projects/'+pid+'/term-context',{revision:rev,items:[{cue_id:ctxTarget.id,term}],model:$('ctxModel').value});
+    const data=await api('/api/projects/'+pid,null,'GET');
+    if(current?.id===pid){current=data;updateJobs();}
+  }catch(e){$('editorError').textContent=friendly(e.message);}
+  finally{ctxBusy=false;syncCtx().catch(fail);}
+}
+
 function drawCues() {
   $('cueList').replaceChildren();
   const query = $('search').value.trim().toLocaleLowerCase();
@@ -1230,7 +1350,9 @@ function drawCues() {
     const area = document.createElement('textarea'); area.spellcheck = false; area.value = captionEdits.get(cue.id) ?? cue.text;
     area.setAttribute('aria-label', `${t('字幕')} ${cue.id}`);
     area.oninput = () => { captionEdits.set(cue.id, area.value); editorDirty = true; $('editCount').textContent = `${captionEdits.size}`; };
-    row.append(seek, area); $('cueList').append(row);
+    const ctxBtn=text('button',t('ctx_title'));ctxBtn.type='button';ctxBtn.onclick=()=>selectCtxCue(cue,area);
+    const controls=document.createElement('div');controls.className='cue-tools';controls.append(seek,ctxBtn);
+    row.append(controls, area); $('cueList').append(row);
   }
 }
 function closeEditor() {
@@ -1383,7 +1505,7 @@ async function start() {
     try {
       const {changes}=await api('/api/projects/'+id+'/glossary',{revision:current.revision,terms:$('terms').value});
       if (current.id!==id || seq!==lexVersion || !$('editor').open) return;
-      lexChanged=false; const box=$('termMatches'); box.replaceChildren(); $('termCount').textContent=' · '+changes.length;
+      lexChanged=false;ctxReadKey='';ctxDisplay=null;syncCtx().catch(fail); const box=$('termMatches'); box.replaceChildren(); $('termCount').textContent=' · '+changes.length;
       for (const c of changes) {
         const row=document.createElement('label'), check=document.createElement('input'); check.type='checkbox';
         if (captionEdits.has(c.id)) check.disabled=true;
@@ -1398,6 +1520,8 @@ async function start() {
     if(!proofPin && params.has('proofread'))releaseProofLink();
     $('search').value = ''; $('editorError').textContent = ''; $('editCount').textContent = '';
     $('video').pause();cuePage = 0; drawCues(); $('editor').showModal();syncProof().catch(fail);
+    const named=params.getAll('termcheck'),latest=current?.jobs.findLast(j=>j.kind==='term_context'&&j.term_request?.revision===current.revision);
+    if(named.length===1 && /^[0-9a-f]{32}$/.test(named[0]) && latest?.id===named[0]){$('ctxPanel').open=true;syncCtx().catch(fail);}
     $('termMatches').replaceChildren(); $('termCount').textContent=''; $('terms').value=''; lexChanged=false;
     const seq=++lexVersion, pid=current.id;
     try { const result=await api('/api/projects/'+pid+'/glossary',null,'GET');
@@ -1408,6 +1532,10 @@ async function start() {
   $('editor').addEventListener('close',()=>{stopProofAudio();proofLoading=null;closeProofModels();});
   $('proofModelDetails').ontoggle=proofModelDisclosure;
   $('proofPanel').ontoggle=()=>{if(!$('proofPanel').open)closeProofModels();};
+  $('ctxPanel').ontoggle=()=>{if($('ctxPanel').open)syncCtx().catch(fail);else ctxStopAudio();};
+  $('editor').addEventListener('close',ctxReset);
+  $('ctxRun').onclick=()=>postCtx();$('ctxCancel').onclick=()=>postCtx(true);
+  $('editor').addEventListener('input',()=>syncCtx().catch(fail));
   $('proofStart').onclick=()=>proofJob();
   $('proofStop').onclick=()=>proofJob(true);
   $('proofApply').onclick=createProofCopy;
@@ -1457,8 +1585,8 @@ async function start() {
       $('video').play().catch(() => $('play').focus({preventScroll:true}));
     } else { previewEnded = true; updateCaption(); updatePreviewControls(); }
   });
-  document.addEventListener('visibilitychange', () => {pauseHiddenPreview();if(document.hidden)stopProofAudio();});
-  window.addEventListener('pagehide', () => {pauseHiddenPreview(true);stopProofAudio();});
+  document.addEventListener('visibilitychange', () => {pauseHiddenPreview();if(document.hidden){stopProofAudio();ctxStopAudio();}});
+  window.addEventListener('pagehide', () => {pauseHiddenPreview(true);stopProofAudio();ctxStopAudio();});
   $('video').addEventListener('play', () => pauseHiddenPreview());
   $('video').addEventListener('loadedmetadata', () => {
     const scene = current && viewedDraft().scenes[sceneIndex];
@@ -1475,6 +1603,7 @@ async function start() {
   if (project) {
     $('projects').value = project.id; await loadProject(project.id);
     if(manualRoute && params.has('proofread'))await openProofLink(params.getAll('proofread'));
+    else if(manualRoute && params.has('termcheck'))await $('editTab').onclick();
   }
   else if (!overviewRoute) throw new Error('not_found');
   if (!overviewRoute) requestAnimationFrame(tick);

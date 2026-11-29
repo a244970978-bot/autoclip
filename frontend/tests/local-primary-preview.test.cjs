@@ -481,3 +481,56 @@ test('one-click generated audio proof is readable like an independent proof but 
    assert.equal(v.run("proofCarrier({...current.jobs[0],..."+patch+"})"),false);
  }
 });
+
+test('term context audio ignores a pending metadata event after collapse or a project switch',()=>{
+ const v=ui();v.run(`
+ current={id:'synth',info:{duration:80}};$('editor').open=true;$('ctxPanel').open=true;
+ const a=$('ctxAudio');a.getAttribute=()=>null;a.paused=true;a.pause=()=>{a.paused=true;};a.play=()=>{a.paused=false;return Promise.resolve()};a.load=()=>{};
+ $('video').pause=()=>{};$('proofAudio').pause=()=>{};ctxListen(12,20);const late=a.onloadedmetadata;
+ $('ctxPanel').open=false;ctxStopAudio();late();`);
+ assert.equal(v.run('a.paused'),true);
+ v.run(`$('ctxPanel').open=true;ctxListen(12,20);const old=a.onloadedmetadata;current.id='other';old();`);
+ assert.equal(v.run('a.paused'),true);
+});
+test('the name diagnostic is auxiliary: no legacy claim, no substitution for a neighboring word',()=>{
+ const v=ui();
+ v.run(`const el=$('box');appendNamedContext(el,{passed:true});`);
+ assert.equal(v.elements.get('box').children.length,0);
+ v.run(`appendNamedContext(el,{passed:false,named_context:{version:1,items:[{term:'Example','status':'nearby_time'}]}});`);
+ assert.equal(v.elements.get('box').children.length,1);
+ assert.match(v.elements.get('box').children[0].textContent,/nearby_time/);
+});
+test('all supported languages include nonempty localized term review and reference-clock labels',()=>{
+ const locales=JSON.parse(readFileSync(path.join(__dirname,'../../backend/assets/local_captions/locales.json'),'utf8'));
+ const expected=Object.keys(locales.zh).filter(k=>k.startsWith('ctx_')).sort();
+ assert.ok(expected.includes('ctx_parts')&&expected.includes('ctx_clock_insufficient')&&expected.includes('ctx_phonetic_review'));
+ for(const entries of Object.values(locales)){
+  assert.deepEqual(Object.keys(entries).filter(k=>k.startsWith('ctx_')).sort(),expected);
+  for(const k of expected)assert.ok(entries[k].trim());
+ }
+});
+test('a pronunciation-only hint plays the original, never stages or confirms the spelling',()=>{
+ const v=ui();
+ v.run(`const cue={id:'c',start:11,end:12,text:'example',original_text:'example'};
+ current={revision:1,id:'p',cues:[cue],info:{duration:32}};
+ const hint={kind:'same_sound_near_cue',review_only:true,spelling_confirmed:false,times:[[10.5,12.1],[10.6,12]]};
+ const row={cue_id:'c',source:[11,12],term:'sample',verdict:{status:'no_evidence'},heard:[],sound_hint:hint};
+ const rec={revision:1,project:'p',model:'small',items:[row]};drawCtx(rec);
+ const kids=()=>$('ctxRows').children[0].children;
+ const seek=kids().find(e=>e.tag==='button'&&e.textContent.startsWith('ctx_phonetic_review'));let at;
+ ctxListen=(lo,hi)=>{at=[lo,hi]};seek.onclick();`);
+ assert.equal(v.run('JSON.stringify(at)'),'[9.5,13.1]');
+ assert.equal(v.run('captionEdits.size'),0);
+ v.run("hint.spelling_confirmed=true;drawCtx(rec)");
+ assert.ok(v.run("!kids().some(e=>e.textContent.startsWith('ctx_phonetic_review'))"));
+});
+test('a recognized component can be auditioned without filling the missing prefix',()=>{
+ const v=ui();v.run(`const cue={id:'f',start:13,end:14,text:'XR仪表',original_text:'XR仪表'};
+ current={revision:1,id:'p',cues:[cue],info:{duration:32}};
+ drawCtx({revision:1,project:'p',model:'small',items:[{cue_id:'f',source:[13,14],term:cue.text,heard:[],
+ verdict:{status:'unstable'},parts:[{part:'XR',status:'no_evidence',times:[]},{part:'仪表',status:'confirmed_here',times:[[13.5,13.9],[13.6,13.9]]}]}]});
+ const buttons=$('ctxRows').children[0].children.filter(e=>e.tag==='button');
+ let seek;ctxListen=(a,b)=>{seek=[a,b]};buttons.find(e=>e.textContent.startsWith('仪表')).onclick();`);
+ assert.equal(v.run('JSON.stringify(seek)'),'[12.5,14.9]');
+ assert.ok(v.run("!buttons.some(e=>e.textContent.startsWith('XR')) && !captionEdits.size"));
+});

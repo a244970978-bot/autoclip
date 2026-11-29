@@ -117,3 +117,5 @@ h1 { margin:.18em 0 .3em; font-size:clamp(26px,3.2vw,43px); letter-spacing:-.03e
 #proofModelDetails label { display:flex; align-items:center; gap:.5rem; margin:.4rem 0; color:var(--ink); }
 #proofLarge { accent-color:var(--accent); }
 #proofModelStatus { margin:.3rem 0; }
+
+.cue-tools{display:grid;align-content:start;gap:.25rem}.cue-tools button{font-size:.9em}#ctxRows li{padding-block:.5rem}#ctxRows button{margin:.2rem}
