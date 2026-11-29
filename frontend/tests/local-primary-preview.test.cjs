@@ -283,3 +283,119 @@ test('no audited winner is explained, not presented as ready, even when no candi
     assert.equal(v.elements.get('oneClickStatus').textContent,key);
   }
 });
+
+const lineFixture = {revision:3,timing:[0,2,6],draft:{scenes:[{start:20,end:24,tempo:2},{start:4,end:8}]}, track:{
+  output:[{scene:0,start:0,end:.9,text:'先看'},{scene:0,start:.9,end:2,text:'依据。'},
+    {scene:1,start:2,end:3.5,text:'再问？'},{scene:1,start:3.5,end:5.5,text:'是的。'}],
+  source:[{scene:0,start:20,end:21.8,text:'先看'},{scene:0,start:21.8,end:24,text:'依据。'},
+    {scene:1,start:4,end:5.5,text:'再问？'},{scene:1,start:5.5,end:7.5,text:'是的。'}]}};
+test('sentence listening follows final caption pairs and output tempo, never raw source order or cross-cut text',()=>{
+  const v=ui();v.run('let cut='+JSON.stringify(lineFixture));
+  assert.deepEqual(JSON.parse(v.run('JSON.stringify(cutLines(cut).map(x=>[x.text,x.start,x.end,x.srcStart,x.srcEnd]))')),
+    [['先看依据。',0,2,20,24],['再问？',2,3.5,4,5.5],['是的。',3.5,5.5,5.5,7.5]]);
+  for (const change of ['cut.track.output[1].scene=1','cut.track.source[1].end-=.2','cut.track.output[0].text="stale"']){
+    v.run('cut='+JSON.stringify(lineFixture)+';'+change); assert.equal(v.run('cutLines(cut).length'),0,change);
+  }
+});
+test('whole preview and original listening stop before next shot and stale audition is discarded',()=>{
+  const v=ui();v.run(`current={revision:3}; activePreview=${JSON.stringify(lineFixture)}; let vid=$('video');
+  vid.pause=()=>{vid.paused=true;}; vid.paused=false;vid.currentTime=24;sceneIndex=0;
+  lineHold={preview:activePreview,scene:0,mode:'cut',end:24};`);
+  assert.equal(v.run('stopLineIfDue(vid)'),true);
+  assert.equal(v.run('vid.paused && sceneIndex===0 && lineHold===null'),true);
+  v.run("sourceMode=true;lineHold={preview:activePreview,mode:'source',end:9};vid.currentTime=8.8;vid.paused=false");
+  assert.equal(v.run('stopLineIfDue(vid)'),false);assert.equal(v.run('vid.currentTime=9;stopLineIfDue(vid)'),true);
+  v.run("lineHold={preview:activePreview,mode:'source',end:9};document.hidden=true;vid.paused=false;pauseHiddenPreview()");
+  assert.equal(v.run('vid.paused'),true);
+});
+test('rehear control is scoped to latest failed server-approved report and safely POSTs only its job ID',async()=>{
+  const v=ui();const r=auditedReport();r.primary_pick=null;r.can_rehear=true;r.hearing_summary.qualified=0;audited(v,r);
+  assert.equal(v.run('canRehear(report,latestOneClick())'),true);
+  v.run('report.can_rehear=false');assert.equal(v.run('canRehear(report,latestOneClick())'),false);
+  v.run("report.can_rehear=true;report.job_id='stale'");assert.equal(v.run('canRehear(report,latestOneClick())'),false);
+  v.run(`report.job_id='job';$('oneClickBrief').value='unrelated unsaved text';const posts=[];
+    const stub=()=>({id:'project',revision:3,subtitle_sha256:current.subtitle_sha256,jobs:[{id:'new',one_click:true,status:'queued'}]});
+    api=async(p,b,m)=>{posts.push({p,b,m});return m==='GET'?stub():{job:{id:'new'}}};
+    updateOneClick=()=>{};clearPreview=()=>{};drawCandidateChoices=()=>{};updateJobs=()=>{};`);
+  await v.run('startRehear()');
+  assert.equal(v.run("posts[0].p"),'/api/projects/project/analysis/job/rehear');
+  assert.ok(v.run('!JSON.stringify(posts).includes("unrelated unsaved text") && requestedPick.job==="new"'));
+});
+test('per-anchor hearing failures are distinguished without manufacturing a keyword or quoting private text',()=>{
+  const v=ui();for(const reason of ['keyword_outside_cut','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable']){
+    assert.equal(v.run('failedHearingReasons('+JSON.stringify({preselection_review:{audio:{anchors:{opening:{passed:false,reason},claim:{passed:true}}}}})+')[0].key'),'why_'+reason);
+  }
+});
+const proofRows={revision:3,total:3,suggested_count:1,review_count:1,rows:[
+  {id:'c1',before:'二十',after:'20',kind:'safe',start:1,end:2},
+  {id:'c2',before:'A synthetic noun',after:'Alternative noun',kind:'review',start:3,end:5}]};
+test('proofreading selects only safe rows and rejects stale, forged, repeated and unaligned suggestions',()=>{
+  const v=ui(); v.run(`current={id:'p',revision:3,info:{duration:9},cues:${JSON.stringify(proofRows.rows)}.map(r=>({...r,text:r.before}))};
+   const report=${JSON.stringify(proofRows)}`);
+  assert.equal(v.run("Array.from(checkProof(report,current).selected).join()"),'c1');
+  for(const edit of ["x.revision=4","x.rows[0].id='c2'","x.rows[0].start=.5","x.rows[1].before='other'","x.review_count=0"]){
+    assert.ok(v.run(`(()=>{const x=JSON.parse(JSON.stringify(report)); ${edit}; return checkProof(x,current)===null})()`),edit);
+  }
+});
+test('creating a corrected copy transmits only checked source IDs and revision, then opens the new project',async()=>{
+  const v=ui();v.run(`current={id:'p',revision:3,subtitle_sha256:'sub',jobs:[{kind:'proofread',id:'j',subtitle_sha256:'sub',status:'completed'}],
+    info:{duration:9},cues:${JSON.stringify(proofRows.rows)}.map(r=>({...r,text:r.before}))}; const report=${JSON.stringify(proofRows)};
+    proofState={...checkProof(report,current),key:proofKey(current,current.jobs[0]),jobId:'j'}; proofState.selected.add('c2');proofState.selected.delete('c1');
+    const calls=[]; api=async(url,payload)=>{calls.push([url,payload]);return{id:'1'.repeat(32)}};
+    updateProofControls=()=>{};window.location.assign=href=>calls.push(href)`);
+  await v.run('createProofCopy()');
+  assert.equal(v.run('calls[0][0]'),'/api/projects/p/proofread/j/copy');
+  assert.equal(v.run('JSON.stringify(calls[0][1])'),JSON.stringify({revision:3,ids:['c2']}));
+  assert.equal(v.run('calls[1]'),'/?project='+'1'.repeat(32));
+});
+test('queued proofreading remains visible before the completion-time subtitle hash is stamped',()=>{
+ const v=ui(); assert.equal(v.run("latestProof({jobs:[{id:'q',kind:'proofread',status:'queued'}],subtitle_sha256:'abc'}).id"),'q');
+});
+test('explicit proof listen loads metadata on an initially non-preloaded audio element and stops at the source interval',()=>{
+ const v=ui();v.run(`current={id:'project',info:{duration:10}};const state=proofState={},row={start:2,end:3};
+  $('editor').open=true;$('video').pause=()=>{};
+  const audio=$('proofAudio'); audio.preload='none';audio.getAttribute=k=>audio[k];audio.pause=()=>{audio.paused=true;};
+  audio.play=()=>{audio.paused=false;return Promise.resolve();};audio.load=()=>{audio.didLoad=true;};
+  auditionProofRow(row,state)`);
+ assert.ok(v.run("audio.didLoad && audio.preload==='metadata' && audio.src==='/api/projects/project/source'"));
+ v.run('audio.onloadedmetadata()');assert.equal(v.run('audio.currentTime'),1.8);
+ v.run('audio.currentTime=3.31;audio.ontimeupdate()');assert.equal(v.run('audio.paused'),true);
+});
+const linkPid='e'.repeat(32), linkJob='6'.repeat(32);
+function proofLinkFixture(v) {
+  v.run(`current={id:'${linkPid}',revision:3,info:{duration:9},subtitle_sha256:'sub',jobs:[
+    {kind:'proofread',id:'${linkJob}',status:'completed',subtitle_sha256:'sub'}],
+    cues:${JSON.stringify(proofRows.rows)}.map(c=>({...c,text:c.before}))};const calls=[];
+    api=async(url,body,method)=>{calls.push([url,method]);return ${JSON.stringify(proofRows)}};
+    $('editTab').onclick=()=>{$('editor').open=true;};`);
+}
+test('source-proof deep link opens exactly the latest report of the same source revision, using GET only',async()=>{
+  const v=ui('/projects/'+linkPid+'/editor');proofLinkFixture(v);
+  await v.run("openProofLink(['"+linkJob+"'])");
+  assert.equal(v.run("JSON.stringify(calls)"),JSON.stringify([['/api/projects/'+linkPid+'/proofread/'+linkJob,'GET']]));
+  assert.ok(v.run("$('editor').open && $('proofPanel').open && proofState.jobId==='"+linkJob+"'"));
+  await v.run("current.jobs.push({...current.jobs[0],id:'7'.repeat(32)});syncProof()");
+  assert.equal(v.run("calls.length"),1);
+  assert.ok(v.run("!proofState && $('proofStatus').textContent==='proof_link_unavailable'"));
+});
+test('invalid, expired, foreign, duplicate or in-progress proof links never show another report',async()=>{
+  for(const [prep,ids] of [['',['moved']],['',[linkJob,linkJob]],["current.id='a'.repeat(32)",[linkJob]],
+    ["current.jobs[0].status='running'",[linkJob]],["current.subtitle_sha256='changed'",[linkJob]],
+    ["current.jobs.push({...current.jobs[0],id:'0'.repeat(32)})",[linkJob]]]) {
+    const v=ui('/projects/'+linkPid+'/editor');proofLinkFixture(v);
+    await v.run(prep+';openProofLink('+JSON.stringify(ids)+')');
+    assert.ok(v.run("!$('editor').open && calls.length===0 && $('error').textContent==='proof_link_unavailable'"));
+  }
+});
+test('R01 full-preview route and preserved contiguous source opening display the actual reason, not old hook adjudication',()=>{
+  const v=ui('/projects/'+linkPid+'/clips/'+linkJob+'/R01');const r=auditedReport();
+  r.previewable[0]='R01';r.primary_pick.chapter_id='R01';
+  Object.assign(r.chapters[1],{id:'R01',mode:'source_order',stable_passage:{version:1}});
+  Object.assign(r.chapters[1].opening_review,{method:'no_safe_move',selected:'source_order',reason:'Continuous source statement; no moved hook compared.'});
+  audited(v,r);
+  v.run(`const c=report.chapters[1];current.cues=[];detailChoice={choice:c,rank:0,primary:true,pick:primaryPick(report)};activePreview={track:{duration:2,source:[]},draft:{scenes:[]}};drawDetail();`);
+  assert.equal(v.run('detailRoute[3]'),'R01');
+  assert.ok(v.run("candidateHref(current.id, report.job_id, primaryPick(report).chapter_id).endsWith('/R01')"));
+  const lines=v.elements.get('primaryBrief').children.map(n=>n.textContent);
+  assert.ok(lines.includes('Continuous source statement; no moved hook compared.'));assert.ok(!lines.includes('opening_no_safe_move'));
+});

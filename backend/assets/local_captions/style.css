@@ -98,3 +98,17 @@ h1 { margin:.18em 0 .3em; font-size:clamp(26px,3.2vw,43px); letter-spacing:-.03e
 .audit-fold[open] > section { margin-bottom:10px; }
 .clip-studio:has(.audit-fold) { display:block; }
 .clip-studio:has(.audit-fold) .viewer, #clipAudit { max-width:900px; margin:0 auto; }
+
+.line-review { margin:12px 0; border-top:1px solid var(--line); }
+.line-review summary { cursor:pointer; padding:10px 0; font-weight:650; }
+.line-review ol { padding:0; list-style:none; }
+.line-review li { padding:9px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.line-review li > strong { white-space:pre-line; }
+.line-review small { display:block; margin:4px 0; color:var(--secondary); }
+.line-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.line-review li details p { margin:3px 0; }
+
+#proofRows { list-style:none; margin:8px 0; padding:0; }
+#proofRows li { padding:6px 0; border-top:1px solid var(--line); }
+#proofRows label { display:flex; gap:8px; align-items:center; }
+#proofRows p { margin:4px 0; white-space:pre-line; overflow-wrap:anywhere; }

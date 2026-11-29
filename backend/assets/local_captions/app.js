@@ -9,6 +9,7 @@ let current = null, localDraft = null, dirty = false, sourceMode = false, render
 let sceneIndex = 0, pollTimer = null, captionEdits = new Map(), editorDirty = false;
 let chapterState = null, chapterKey = null, detailChoice = null, cuePage = 0;
 let projectLoad = 0, startingOneClick = false, oneClickResult = null, oneClickRequest = null;
+let lineHold = null, lineEndGuard=null;
 let activePreview = null, previewRequest = null, previewEnded = false, approvalTarget = null;
 const detailRenderIds = new Set();
 // Scoped to this open page: never put private requests in URLs or browser storage.
@@ -55,7 +56,7 @@ async function listProjects(selected) {
   if (selected) $('projects').value = selected;
   return data.projects;
 }
-function hasChanges() { return dirty || editorDirty || frameDirty || lexChanged; }
+function hasChanges() { return dirty || editorDirty || frameDirty || lexChanged || proofSelectionDirty || !!proofWrite; }
 function mayLeave() { return !hasChanges() || window.confirm(t('discard_notice')); }
 async function loadProject(pid) {
   if (!pid) return;
@@ -68,6 +69,7 @@ async function loadProject(pid) {
     $('oneClickBrief').value = briefDrafts.get(pid) || '';
   }
   current = project; requestedPick = null; frameDirty = false; lexChanged = false;
+  clearProof();lineEndGuard=null;lineHold=null; auditionEnd=null; $('video').pause();
   startingOneClick = false; oneClickRequest = null; oneClickResult = null; activePreview = null; previewRequest = null;
   approvalTarget = null; detailChoice = null; drawCandidateChoices();
   chapterState = null; chapterKey = null; $('smartStart').value = ''; $('smartEnd').value = '';
@@ -186,7 +188,7 @@ function seekSourceFrame(to) {
   videoFrameHandle = v.requestVideoFrameCallback(next);
 }
 function showPlan(draft) {
-  auditionEnd=null;
+  lineHold=null;lineEndGuard=null;auditionEnd=null;
   const v = $('video');
   v.pause(); rendered = false; sourceMode = false; sceneIndex = 0; previewEnded = false;
   const path = `/api/projects/${current.id}/source`;
@@ -195,6 +197,7 @@ function showPlan(draft) {
   updateTrack();
 }
 function clearPreview() {
+  lineHold=null;lineEndGuard=null;auditionEnd=null;
   previewRequest = null;
   if (!activePreview) { updatePreviewControls(); return; }
   const wasPlaying = showingPreview();
@@ -287,10 +290,11 @@ function updateCaption() {
 // Animation frames are throttled when hidden. Never let source audio continue
 // across an edit while the preview clock is suspended. Resuming is explicit.
 function pauseHiddenPreview(force = false) {
-  if (showingPreview() && (force || document.hidden)) $('video').pause();
+  if ((showingPreview() || lineHold || auditionEnd!==null) && (force || document.hidden)) $('video').pause();
 }
 function tick() {
   const v = $('video');
+  stopLineIfDue(v);
   if(sourceMode && auditionEnd!==null && !v.seeking && !v.paused && v.currentTime>=auditionEnd){v.pause();auditionEnd=null;}
   if (current && !sourceMode && !rendered && !v.paused && !v.seeking) {
     const scenes = viewedDraft().scenes, scene = scenes[sceneIndex];
@@ -452,6 +456,7 @@ function drawCandidateChoices() {
     else if (choice.second_pass?.passed) top.append(text('strong', t('second_pass')));
     link.append(top, text('h3', choice.title));
     if (choice.selection?.reason) link.append(text('p', choice.selection.reason));
+    if(hearingRequired(report))appendFailures(link,choice);
     const open = text('span', `${t('open_clip')} →`); open.className = 'clip-open';
     link.append(open); item.append(link);
     $('candidateList').append(item);
@@ -487,6 +492,124 @@ function drawEvidence(choice, legacy) {
     content.append(section);
   }
 }
+// Audition final subtitle pages, not raw ASR guesses. Both clocks are supplied by the same
+// caption_track call; discard the whole map when they disagree instead of seeking a lookalike phrase.
+function cutLines(preview) {
+  const {output,source}=preview?.track || {}, scenes=preview?.draft?.scenes, offsets=preview?.timing;
+  if(!Array.isArray(output)||!Array.isArray(source)||source.length!==output.length
+     ||!Array.isArray(scenes)||!Array.isArray(offsets)||offsets.length!==scenes.length+1) return [];
+  const lines=[];
+  for(let n=0;n<output.length;n++){
+    const a=output[n],b=source[n],scene=scenes[a?.scene], o=offsets[a?.scene], rate=scene?.tempo??1;
+    if(!a || !b || !scene || !Number.isInteger(a.scene)||b.scene!==a.scene || typeof a.text!=='string'
+       || !a.text.trim() || a.text!==b.text || ![a.start,a.end,b.start,b.end,o,rate,scene.start,scene.end,offsets[a.scene+1]].every(Number.isFinite)
+       || rate<=0 || b.start<scene.start-.00001 || b.end>scene.end+.00001 || b.start>=b.end
+       || a.start<o-.00001 || a.end>offsets[a.scene+1]+.00001 || a.start>=a.end
+       || a.start<(lines.at(-1)?.end??0)-.00001
+       || Math.abs(a.start-o-(b.start-scene.start)/rate)>.00002
+       || Math.abs(a.end-o-(b.end-scene.start)/rate)>.00002) return [];
+    const prev=lines.at(-1);
+    if(prev && prev.scene===a.scene && !/[。！？!?…．.]["'”’）】」』]*$/u.test(prev.text.trimEnd())
+       && !prev.text.includes('\n') && !a.text.includes('\n') && a.start-prev.end<.55 && a.end-prev.start<=12){
+      prev.text+=(/[\p{Script=Latin}\p{N}]$/u.test(prev.text)&&/^[\p{Script=Latin}\p{N}]/u.test(a.text)?' ':'')+a.text;
+      prev.end=a.end;prev.srcEnd=b.end;
+    }else lines.push({scene:a.scene,start:a.start,end:a.end,srcStart:b.start,srcEnd:b.end,text:a.text});
+  }
+  return lines;
+}
+function lineContext(line,project){
+  const duration=project?.info?.duration;
+  if(!Number.isFinite(duration)||line.srcStart<0 || line.srcEnd>duration+.00001)return null;
+  const start=Math.max(0,line.srcStart-1.5),end=Math.min(duration,line.srcEnd+1.5);
+  return {start,end,cues:(project.cues||[]).filter(c=>c.start<end && c.end>start)};
+}
+function stopLineIfDue(v,ended=false) {
+  const h=lineHold;
+  if(!h)return false;
+  if(h.preview!==activePreview || current?.revision!==h.preview.revision || rendered
+     || (h.mode==='source')!==sourceMode || (h.mode==='cut'&&sceneIndex!==h.scene)){
+    lineHold=null; v.pause(); return true;
+  }
+  if(!ended && (v.seeking || v.paused || v.currentTime<h.end))return false;
+  lineEndGuard=h;lineHold=null; v.pause(); return true;
+}
+async function auditionLine(preview,line,context=null){
+  if(preview!==activePreview || preview.revision!==current.revision || document.hidden) return;
+  const v=$('video');v.pause();
+  if(context)showOriginal(context.start);
+  else {if(!showingPreview())showPlan(preview.draft);seekPreview({target:{value:line.start}});}
+  const h={preview,scene:line.scene,mode:context?'source':'cut',end:context?context.end:line.srcEnd,
+    start:context?context.start:line.srcStart};
+  lineEndGuard=null;lineHold=h;
+  try{await v.play();}catch(e){if(lineHold===h){lineHold=null;throw e;}}
+}
+async function editSourceCue(id){
+  if(!current || $('editTab').disabled || !current.cues.some(c=>c.id===id))return;
+  const pid=current.id,revision=current.revision;
+  $('video').pause();lineHold=null;
+  await $('editTab').onclick();
+  if(pid!==current?.id || revision!==current.revision || !$('editor').open)return;
+  const index=current.cues.findIndex(c=>c.id===id);
+  if(index<0)return;
+  $('search').value='';cuePage=Math.floor(index/50);drawCues();
+  const field=Array.from($('cueList').querySelectorAll('textarea')).find(el=>el.getAttribute('aria-label')?.endsWith(' '+id));
+  if(field){field.focus();field.select();}
+}
+function drawLineAudit(preview){
+  const rows=cutLines(preview), box=$('lineReview'), list=$('lineList');
+  list.replaceChildren(); box.hidden=!rows.length;
+  rows.forEach((r,n)=>{
+    const item=text('li',''),context=lineContext(r,current);
+    item.append(text('strong',String(n+1).padStart(2,'0')+' · '+r.text));
+    const clocks=text('small',t('line_cut_time')+' '+editRange(r)+' · '+t('原片')+' '+editRange({start:r.srcStart,end:r.srcEnd}));
+    const actions=text('div','');actions.className='line-actions';
+    const play=text('button',t('line_cut_play'));play.onclick=guarded(()=>auditionLine(preview,r));actions.append(play);
+    if(context){
+      const raw=text('button',t('line_raw_play'));raw.onclick=guarded(()=>auditionLine(preview,r,context));actions.append(raw);
+    }
+    item.append(clocks,actions);
+    if(context?.cues.length){
+      const fold=text('details','');fold.append(text('summary',t('line_source_words')));
+      for(const c of context.cues){
+        const p=text('p',rangeLabel(c)+' · '+c.text+' '), edit=text('button',t('line_edit_source'));
+        edit.onclick=guarded(()=>{if(preview===activePreview && preview.revision===current.revision)return editSourceCue(c.id);});
+        p.append(edit);fold.append(p);
+      }
+      item.append(fold);
+    }
+    list.append(item);
+  });
+}
+function failedHearingReasons(choice){
+  const r=choice?.preselection_review, result=[];
+  if(!r||r.passed===true)return result;
+  const keys=['keyword_outside_cut','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable'];
+  for(const role of ['opening','claim']){
+    const a=r.audio?.anchors?.[role];
+    if(a?.passed===false && keys.includes(a.reason))result.push({role,key:'why_'+a.reason});
+  }
+  return result;
+}
+function appendFailures(box,choice){
+  const r=choice.preselection_review;
+  if(!r||r.passed===true)return;
+  const reasons=failedHearingReasons(choice);
+  for(const v of reasons)box.append(text('p',t(v.role==='opening'?'hearing_opening':'evidence_claim')+' · '+t(v.key)));
+  if(!reasons.length && typeof r.reason==='string' && r.reason.trim())box.append(text('p',r.reason));
+}
+function canRehear(report,job){
+  return !!(report?.can_rehear===true && job?.kind==='analyze' && job.status==='completed'
+    && job.one_click===true && job.id===latestOneClick()?.id && job.id===report.job_id
+    && job.subtitle_sha256===current.subtitle_sha256 && report.hearing_policy===hearingPolicy
+    && report.reading?.coverage?.complete===true && report.primary_pick===null
+    && report.hearing_summary?.qualified===0);
+}
+async function startRehear(){
+  const report=oneClickResult?.report,last=latestOneClick();
+  if(startingOneClick||current.jobs.some(isActive)||!canRehear(report,last))return;
+  await beginSelection('/api/projects/'+current.id+'/analysis/'+last.id+'/rehear',{});
+}
+
 function drawDetail() {
   if (!detailChoice || !activePreview) return;
   const {choice, rank, legacy, primary, pick, other} = detailChoice;
@@ -517,7 +640,10 @@ function drawDetail() {
     if (newPick && choice.opening_review?.selected === choice.mode) {
       const {method, reason} = choice.opening_review;
       const labels = {compared:'opening_compared', no_safe_move:'opening_no_safe_move', comparison_unavailable:'opening_comparison_unavailable'};
-      if (Object.hasOwn(labels, method))
+      if (method==='no_safe_move' && choice.mode==='source_order' && typeof reason==='string' && reason.trim()
+          && (choice.stable_passage?.version===1 || choice.opening_review.recovery==='moved_opening_unconfirmed'))
+        brief.append(text('p',reason));
+      else if (Object.hasOwn(labels, method))
         brief.append(text('p', t(labels[method]) + (method === 'compared' && reason ? ' · ' + reason : '')));
     }
     if (choice.selection.payoff) brief.append(text('p', t('selection_payoff') + ' · ' + choice.selection.payoff));
@@ -542,9 +668,11 @@ function drawDetail() {
       brief.append(compare);
     }
   }
+  if(detailChoice.reheard)$('detailIndex').textContent+=' · '+t('line_rehear_scope');
   $('detailTitle').textContent = choice.title;
   $('detailMeta').textContent = `${current.name} · ${t('source_range')} ${rangeLabel(choice)} · ${t('preview_length')} ${clockLabel(activePreview.track.duration)}`;
   document.title = `${choice.title} · AutoClip`;
+  drawLineAudit(activePreview);
   drawEvidence(choice, legacy);
   const order = $('clipTimeline'); order.replaceChildren();
   for (const [i, scene] of activePreview.draft.scenes.entries()) {
@@ -555,7 +683,7 @@ function drawDetail() {
     if (words) line.append(text('p', words));
     order.append(line);
   }
-  const notes = $('cutAudit'); notes.replaceChildren();
+  const notes = $('cutAudit'); notes.replaceChildren();appendFailures(notes,choice);
   if (activePreview.term_audit) {
     const audit=activePreview.term_audit, section=text('section','');
     section.append(text('strong',t('term_audit')));
@@ -632,7 +760,7 @@ async function loadDetail(jobId, chapterId) {
     const pick = primaryPick(analysis), choice = choices[rank];
     const primary = !preview.director && pick?.chapter_id === chapterId;
     detailChoice = {choice, rank, legacy: analysis.analysis_version === 'editorial_v1', primary, pick,
-      editingRequest: analysis.editing_request, finalReason: pick?.final_comparison === 'model' ? analysis.final_review?.reason : null,
+      reheard:!!analysis.reheard_from,editingRequest: analysis.editing_request, finalReason: pick?.final_comparison === 'model' ? analysis.final_review?.reason : null,
       other: primary ? choices.find(c => c.id !== chapterId && c.selection?.reason
         && (!hearingRequired(analysis) || heardInContext(analysis,c))) : null};
     $('detailStatus').textContent = '';
@@ -698,16 +826,23 @@ function updateOneClick(active) {
       if (!oneClickRequest) loadOneClickResult(last);
     }
   }
+  const rehear=$('rehear'); rehear.hidden=!canRehear(oneClickResult?.report,last);
+  rehear.disabled=startingOneClick || !!active;
+  const reused=last?.rehear_from && (isActive(last) || oneClickResult?.report?.reheard_from===last.rehear_from);
+  if(reused) status=t('line_rehear_scope')+' '+status;
   if ($('oneClickStatus').textContent !== status) $('oneClickStatus').textContent = status;
   updatePreviewControls();
 }
 async function startOneClick() {
   if (startingOneClick || $('oneClick').disabled) return;
+  await beginSelection('/api/projects/'+current.id+'/one-click',{brief:$('oneClickBrief').value.trim()});
+}
+async function beginSelection(url,payload){
   const pid = current.id, load = projectLoad;
   $('error').textContent = '';
   startingOneClick = true; updateOneClick(current.jobs.find(isActive));
   try {
-    const {job} = await api(`/api/projects/${pid}/one-click`, {brief:$('oneClickBrief').value.trim()});
+    const {job} = await api(url,payload);
     if (projectLoad !== load) return;
     requestedPick = job?.id ? {project:pid, job:job.id} : null;
     oneClickRequest = null; oneClickResult = null; clearPreview(); drawCandidateChoices();
@@ -718,6 +853,7 @@ async function startOneClick() {
   }
 }
 function seekPreview(e) {
+  lineEndGuard=null;lineHold=null;
   if (!showingPreview()) return;
   const { timing, draft } = activePreview, at = Number(e.target.value), v = $('video');
   sceneIndex = Math.min(draft.scenes.length - 1, timing.findLastIndex(offset => offset <= at));
@@ -789,6 +925,7 @@ async function refreshChapters() {
   chapterKey = job.id; chapterState = result.analysis; drawChapters();
 }
 async function playDraft() {
+  lineHold=null;lineEndGuard=null;auditionEnd=null;
   const video = $('video');
   if (activePreview) {
     if (activePreview.revision !== current.revision) { clearPreview(); throw new Error('revision_conflict'); }
@@ -813,8 +950,9 @@ function updateJobs() {
   $('cancel').hidden = !active; $('retry').hidden = !!active || current.cues.length > 0;
   $('status').textContent = dirty ? t('有修改未保存 · 本机暂存') : active ? `${t(active.kind === 'render' ? '正在渲染' : active.kind === 'analyze' ? 'analysis_running' : '字幕')}…` : (current.jobs.at(-1)?.error ? friendly(current.jobs.at(-1).error) : t('完成'));
   updateOneClick(active);
+  if($('editor').open)syncProof().catch(fail);
   $('editTab').hidden = false;
-  $('editTab').disabled = !current.cues.length || !!active;
+  $('editTab').disabled = !current.cues.length || !!active && active.kind!=='proofread';
   $('analyze').disabled = !current.cues.length || !!active;
   if (active?.kind === 'analyze') {
     $('smartStatus').textContent = analysisProgress(active.progress);
@@ -834,7 +972,7 @@ function updateJobs() {
   $('exports').replaceChildren();
   for (const job of current.jobs.filter(j => j.kind === 'render' && j.status === 'completed' && (manualRoute || detailRenderIds.has(j.id)))) {
     const group = document.createElement('div');
-    const b = text('button', t('播放成片')); b.onclick = () => { rendered = true; sourceMode = false; $('video').src = `/api/projects/${current.id}/jobs/${job.id}/video`; updateTrack(); $('video').play().catch(fail); }; group.append(b);
+    const b = text('button', t('播放成片')); b.onclick = () => { lineHold=null;lineEndGuard=null;auditionEnd=null;rendered = true; sourceMode = false; $('video').src = `/api/projects/${current.id}/jobs/${job.id}/video`; updateTrack(); $('video').play().catch(fail); }; group.append(b);
     for (const [kind, label] of [['video', 'MP4'], ['subtitles', 'SRT'], ['plan', 'JSON']]) {
       const link = text('a', `${t('下载')} ${label}`); link.href = `/api/projects/${current.id}/jobs/${job.id}/${kind}`; link.download = kind === 'video' ? 'autoclip-captioned.mp4' : kind === 'subtitles' ? 'captions.srt' : 'plan.json'; group.append(link);
     }
@@ -862,6 +1000,165 @@ async function importFile(file) {
   try { const data = await api('/api/import', body); await listProjects(data.id); await loadProject(data.id); }
   catch (e) { fail(e); $('status').textContent = t('失败'); }
 }
+// Suggestions are session-local. Edits only ever target a new project via the selected IDs.
+let proofPin=null, proofState=null, proofLoading=null, proofWrite=null, proofSelectionDirty=false, proofListen=0;
+const proofKey=(project,job)=>JSON.stringify([project.id,project.revision,project.subtitle_sha256,job.id]);
+function latestProof(project){return project?.jobs.findLast(j=>j.kind==='proofread' && (isActive(j) || j.status!=='completed' && !j.subtitle_sha256 || j.subtitle_sha256===project.subtitle_sha256));}
+// A review link names one completed job, not "whichever report happens to exist now".
+// No cloud, writes, job creation or fallback to a neighbouring project from this path.
+function exactProofJob(pid,jid){
+  if(current?.id!==pid || !/^[a-f0-9]{32}$/.test(jid))return null;
+  const latest=current.jobs.findLast(j=>j.kind==='proofread');
+  return latest?.id===jid && latest.status==='completed' && !!latest.subtitle_sha256 &&
+    latest.subtitle_sha256===current.subtitle_sha256 ? latest : null;
+}
+function currentProofPin(){
+  if(!proofPin)return true;
+  const j=exactProofJob(proofPin.pid,proofPin.jid);
+  return !!j && proofKey(current,j)===proofPin.key;
+}
+function releaseProofLink(){
+  proofPin=null;
+  if(manualRoute && params.has('proofread')){
+    params.delete('proofread');
+    const query=params.toString();
+    window.history.replaceState(null,'',editorHref(manualRoute[1])+(query?'?'+query:''));
+  }
+}
+async function openProofLink(ids){
+  if(!ids?.length)return;
+  const pid=manualRoute?.[1],jid=ids.length===1?ids[0]:'', j=pid && exactProofJob(pid,jid);
+  if(!j){$('error').textContent=t('proof_link_unavailable');return;}
+  const pin={pid,jid,key:proofKey(current,j)}, load=projectLoad;proofPin=pin;
+  try{
+    const data=await api('/api/projects/'+pid+'/proofread/'+jid,null,'GET');
+    if(proofPin!==pin || projectLoad!==load)return;
+    const state=currentProofPin() && checkProof(data,current);
+    if(!state || $('editTab').disabled)throw new Error('revision_conflict');
+    proofState={...state,key:pin.key,jobId:jid};$('proofPanel').open=true;
+    await $('editTab').onclick();
+    if(proofPin===pin && currentProofPin() && $('editor').open){
+      drawProofRows();$('proofPanel').scrollIntoView?.({block:'start'});
+      $('proofPanel').querySelector?.('summary')?.focus({preventScroll:true});
+    }
+  }catch{
+    if(proofPin===pin && projectLoad===load){proofPin=null;clearProof();$('error').textContent=t('proof_link_unavailable');}
+  }
+}
+
+function checkProof(data,project){
+  if(!data || data.revision!==project.revision || !Array.isArray(data.rows) || data.rows.length>25000
+    || !Number.isSafeInteger(data.total)||data.total<data.rows.length||!Array.isArray(project.cues))return null;
+  const cues=new Map(project.cues.map(c=>[c.id,c])),seen=new Set(),selected=new Set();let review=0;
+  for(const r of data.rows){
+    const c=cues.get(r?.id);
+    if(!c||seen.has(r.id)||!['safe','review'].includes(r.kind)||r.before!==c.text||typeof r.after!=='string'
+       || !r.after.trim()||r.after===r.before||r.start!==c.start||r.end!==c.end
+       || !Number.isFinite(r.start)||!Number.isFinite(r.end)||r.start<0||r.start>=r.end||r.end>project.info.duration+.00001)return null;
+    seen.add(r.id);if(r.kind==='safe')selected.add(r.id);else review++;
+  }
+  return selected.size===data.suggested_count && review===data.review_count ? {data,selected,page:0}:null;
+}
+function clearProof(){proofState=null;proofLoading=null;proofSelectionDirty=false;stopProofAudio();}
+function stopProofAudio(){
+  proofListen++;const a=$('proofAudio'); a?.pause?.();
+  if(a){a.onloadedmetadata=null;a.ontimeupdate=null;a.onended=null;}
+}
+function auditionProofRow(row,state){
+  if(!current || state!==proofState || !$('editor').open || document.hidden)return;
+  stopProofAudio();$('video').pause();
+  const a=$('proofAudio'), ticket=proofListen,path='/api/projects/'+current.id+'/source';
+  const start=Math.max(0,row.start-.2),end=Math.min(current.info.duration,row.end+.3);
+  const valid=()=>ticket===proofListen && state===proofState && $('editor').open && !document.hidden;
+  const play=()=>{if(!valid())return; a.currentTime=start;a.play().catch(e=>{if(valid())$('editorError').textContent=friendly(e.message);});};
+  a.ontimeupdate=()=>{if(!valid() || (!a.seeking && a.currentTime>=end))stopProofAudio();};
+  a.onended=()=>stopProofAudio();
+  if(a.getAttribute('src')!==path){a.onloadedmetadata=play;a.preload='metadata';a.src=path;a.load();}
+  else if(a.readyState>=1)play();else a.onloadedmetadata=play;
+}
+function drawProofRows(){
+  const list=$('proofRows'),state=proofState;list.replaceChildren();
+  if(!state?.data)return;
+  const n=state.page*24;
+  for(const row of state.data.rows.slice(n,n+24)){
+    const li=text('li',''),label=text('label',''),chk=document.createElement('input');chk.type='checkbox';
+    chk.checked=state.selected.has(row.id);chk.disabled=!!proofWrite;
+    chk.onchange=()=>{if(state!==proofState || proofWrite)return;
+      if(chk.checked)state.selected.add(row.id);else state.selected.delete(row.id);
+      proofSelectionDirty=true;updateProofControls();};
+    label.append(chk,text('span',t(row.kind==='safe'?'proof_safe':'proof_review')+' · '+rangeLabel(row)));
+    const words=text('p',row.before+' → '+row.after), play=text('button',t('原片')+' ▶');
+    play.onclick=()=>auditionProofRow(row,state);li.append(label,words,play);list.append(li);
+  }
+  updateProofControls();
+}
+function updateProofControls(){
+  if(!current)return;
+  const j=latestProof(current),active=current.jobs.find(isActive),s=proofState;
+  const pinnedOK=currentProofPin();
+  const ready=!!(pinnedOK && s?.data && j?.status==='completed' && s.key===proofKey(current,j));
+  const editing=dirty || editorDirty || frameDirty || lexChanged;
+  $('proofStart').disabled=!!active || !!proofWrite || editing || proofSelectionDirty;
+  $('proofStop').hidden=!j || !isActive(j);$('proofStop').disabled=!!proofWrite;
+  $('proofApply').hidden=!ready||!s.data.rows.length;
+  $('proofApply').disabled=!ready||!s.selected?.size||!!active||!!proofWrite||editing;
+  $('proofApply').textContent=t('proof_copy')+(ready?' ('+s.selected.size+')':'');
+  const pageCount=ready?Math.ceil(s.data.rows.length/24):0;
+  $('proofPager').hidden=pageCount<=1;
+  $('proofPrev').disabled=!ready||s.page===0; $('proofNext').disabled=!ready||s.page+1>=pageCount;
+  $('proofPage').textContent=ready?(s.page+1)+'/'+pageCount:'';
+  const progress=j?.progress,hasCount=Number.isInteger(progress?.done)&&Number.isInteger(progress?.total);
+  $('proofStatus').textContent=!pinnedOK?t('proof_link_unavailable'):proofWrite?t('加载中'):j && isActive(j)?t('proof_running')+(hasCount?' · '+progress.done+'/'+progress.total:'')
+    :j?.error?friendly(j.error):j?.status==='cancelled'?friendly('cancelled'):s?.error?friendly(s.error):ready?(s.data.rows.length?t('proof_safe')+' '+s.data.suggested_count+' · '+t('proof_review')+' '+s.data.review_count:t('proof_none'))
+    :proofLoading?t('加载中'):'';
+}
+async function syncProof(){
+  if(!current || !$('editor').open)return;
+  if(!currentProofPin()){
+    clearProof();$('proofRows').replaceChildren();updateProofControls();return;
+  }
+  const j=latestProof(current),key=j&&proofKey(current,j);
+  if(proofState?.key!==key && proofState){clearProof();$('proofRows').replaceChildren();}
+  updateProofControls();
+  if(!j || j.status!=='completed'||proofState?.key===key || proofLoading?.key===key)return;
+  const token={key},pid=current.id;proofLoading=token;updateProofControls();
+  const keep=()=>proofLoading===token && $('editor').open && current.id===pid && latestProof(current)?.id===j.id && proofKey(current,j)===key;
+  try{
+    const data=await api('/api/projects/'+pid+'/proofread/'+j.id,null,'GET');if(!keep())return;
+    const state=checkProof(data,current);if(!state)throw new Error('revision_conflict');
+    proofState={...state,key,jobId:j.id};drawProofRows();
+  }catch(e){if(keep())proofState={key,error:e.message};}
+  finally{if(proofLoading===token)proofLoading=null;updateProofControls();}
+}
+async function proofJob(cancel=false){
+  if(!current||proofWrite||!$('editor').open)return;
+  const pid=current.id,load=projectLoad,active=current.jobs.find(isActive);
+  if(cancel?active?.kind!=='proofread':!!active||hasChanges())return;
+  releaseProofLink();proofWrite={};updateProofControls();
+  try{
+    if(cancel)await api('/api/projects/'+pid+'/jobs/'+active.id+'/cancel',{});
+    else await api('/api/projects/'+pid+'/proofread',{});
+    const fresh=await api('/api/projects/'+pid,null,'GET');
+    if(load===projectLoad){current=fresh;updateJobs();}
+  }catch(e){if(load===projectLoad)$('editorError').textContent=friendly(e.message);}
+  finally{proofWrite=null;updateProofControls();}
+}
+async function createProofCopy(){
+  if(!current || !currentProofPin() || proofWrite || dirty || editorDirty || frameDirty || lexChanged || current.jobs.some(isActive))return;
+  const state=proofState, j=latestProof(current),pid=current.id,load=projectLoad;
+  if(!j || j.status!=='completed' || state?.key!==proofKey(current,j) || !state.data || !state.selected.size)return;
+  const ids=state.data.rows.filter(r=>state.selected.has(r.id)).map(r=>r.id);
+  if(ids.length!==state.selected.size)return;
+  proofWrite={};updateProofControls();drawProofRows();
+  try{
+    const copy=await api('/api/projects/'+pid+'/proofread/'+j.id+'/copy',{revision:state.data.revision,ids});
+    if(load!==projectLoad || state!==proofState)return;
+    if(!/^[a-f0-9]{32}$/.test(copy?.id) || copy.id===pid)throw new Error('revision_conflict');
+    proofSelectionDirty=false;proofWrite=null;window.location.assign(overviewHref(copy.id));
+  }catch(e){if(load===projectLoad)$('editorError').textContent=friendly(e.message);}
+  finally{proofWrite=null;if(load===projectLoad && state===proofState){drawProofRows();updateProofControls();}}
+}
+
 function drawCues() {
   $('cueList').replaceChildren();
   const query = $('search').value.trim().toLocaleLowerCase();
@@ -885,12 +1182,13 @@ function drawCues() {
 }
 function closeEditor() {
   if ($('saveCaptions').disabled) return false;
-  if ((editorDirty || lexChanged) && !window.confirm(t('discard_notice'))) return false;
-  lexChanged = false; editorDirty = false; captionEdits.clear(); $('editor').close(); return true;
+  if(proofWrite)return false;
+  if ((editorDirty || lexChanged || proofSelectionDirty) && !window.confirm(t('discard_notice'))) return false;
+  releaseProofLink();clearProof();$('proofRows').replaceChildren();lexChanged = false; editorDirty = false; captionEdits.clear(); $('editor').close(); return true;
 }
 function guarded(fn) { return () => Promise.resolve().then(fn).catch(fail); }
 function showOriginal(start = 0) {
-  auditionEnd=null;
+  lineHold=null;lineEndGuard=null;auditionEnd=null;
   rendered = false; sourceMode = true;
   const v = $('video'), path = `/api/projects/${current.id}/source`;
   v.pause();
@@ -966,6 +1264,7 @@ async function start() {
   $('save').onclick = guarded(savePlan);
   $('play').onclick = guarded(playDraft);
   $('oneClick').onclick = guarded(startOneClick);
+  $('rehear').onclick = guarded(startRehear);
   $('oneClickBrief').onkeydown = e => {
     // Enter can also confirm a Chinese input-method candidate. Never submit that keystroke.
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
@@ -1043,8 +1342,9 @@ async function start() {
   };
   $('editTab').onclick = async () => {
     if (!current?.cues.length) return;
+    if(!proofPin && params.has('proofread'))releaseProofLink();
     $('search').value = ''; $('editorError').textContent = ''; $('editCount').textContent = '';
-    cuePage = 0; drawCues(); $('editor').showModal();
+    $('video').pause();cuePage = 0; drawCues(); $('editor').showModal();syncProof().catch(fail);
     $('termMatches').replaceChildren(); $('termCount').textContent=''; $('terms').value=''; lexChanged=false;
     const seq=++lexVersion, pid=current.id;
     try { const result=await api('/api/projects/'+pid+'/glossary',null,'GET');
@@ -1052,12 +1352,21 @@ async function start() {
     } catch(e) { $('editorError').textContent=friendly(e.message); }
   };
   $('closeEditor').onclick = closeEditor;
+  $('editor').addEventListener('close',()=>{stopProofAudio();proofLoading=null;});
+  $('proofStart').onclick=()=>proofJob();
+  $('proofStop').onclick=()=>proofJob(true);
+  $('proofApply').onclick=createProofCopy;
+  $('proofPrev').onclick=()=>{if(proofState?.data && proofState.page>0){proofState.page--;drawProofRows();}};
+  $('proofNext').onclick=()=>{if(proofState?.data && (proofState.page+1)*24<proofState.data.rows.length){proofState.page++;drawProofRows();}};
+  $('editor').addEventListener('input',updateProofControls);
   $('editor').addEventListener('cancel', e => { e.preventDefault(); closeEditor(); });
   $('search').oninput = () => { cuePage = 0; drawCues(); };
   $('cuePrev').onclick = () => { cuePage--; drawCues(); };
   $('cueNext').onclick = () => { cuePage++; drawCues(); };
   $('saveCaptions').onclick = async () => {
+    if(proofWrite)return;
     if (!captionEdits.size) { closeEditor(); return; }
+    if(proofSelectionDirty && !window.confirm(t('discard_notice')))return;
     // A subtitle revision invalidates the old clip preview. Preserve or explicitly
     // save a manual draft first rather than silently throwing it away.
     const button = $('saveCaptions');
@@ -1067,7 +1376,7 @@ async function start() {
       if (dirty) throw new Error('save_manual_before_caption');
       const id = current.id;
       await api(`/api/projects/${id}/captions`, { revision: current.revision, edits: [...captionEdits].map(([id, text]) => ({ id, text })) });
-      editorDirty = false; captionEdits.clear(); $('editor').close(); await loadProject(id);
+      releaseProofLink();clearProof();editorDirty = false; captionEdits.clear(); $('editor').close(); await loadProject(id);
     } catch (error) {
       if ($('editor').open) $('editorError').textContent = friendly(error.message);
       else fail(error);
@@ -1083,7 +1392,9 @@ async function start() {
   $('video').addEventListener('seeked', updateCaption);
   $('video').addEventListener('play', updatePreviewControls);
   $('video').addEventListener('pause', updatePreviewControls);
+  $('video').addEventListener('timeupdate',()=>stopLineIfDue($('video')));
   $('video').addEventListener('ended', () => {
+    if(stopLineIfDue($('video'),true) || lineEndGuard?.preview===activePreview && lineEndGuard?.scene===sceneIndex)return;
     if (!showingPreview() || previewEnded) return;
     // A non-final cut can itself end at source EOF (e.g. the moved opening).
     if (sceneIndex + 1 < activePreview.draft.scenes.length && !document.hidden) {
@@ -1091,12 +1402,13 @@ async function start() {
       $('video').play().catch(() => $('play').focus({preventScroll:true}));
     } else { previewEnded = true; updateCaption(); updatePreviewControls(); }
   });
-  document.addEventListener('visibilitychange', () => pauseHiddenPreview());
-  window.addEventListener('pagehide', () => pauseHiddenPreview(true));
+  document.addEventListener('visibilitychange', () => {pauseHiddenPreview();if(document.hidden)stopProofAudio();});
+  window.addEventListener('pagehide', () => {pauseHiddenPreview(true);stopProofAudio();});
   $('video').addEventListener('play', () => pauseHiddenPreview());
   $('video').addEventListener('loadedmetadata', () => {
     const scene = current && viewedDraft().scenes[sceneIndex];
-    if (scene && !sourceMode && !rendered) seekSourceFrame(scene.start);
+    if(lineHold && lineHold.preview===activePreview)seekSourceFrame(lineHold.start);
+    else if (scene && !sourceMode && !rendered) seekSourceFrame(scene.start);
   });
   const projects = await listProjects();
   const chosen = detailRoute?.[1] || manualRoute?.[1] || params.get('project');
@@ -1105,7 +1417,10 @@ async function start() {
     $('importer').hidden = false; $('overviewTab').setAttribute('aria-current', 'page');
     $('welcome').hidden = !!project;
   }
-  if (project) { $('projects').value = project.id; await loadProject(project.id); }
+  if (project) {
+    $('projects').value = project.id; await loadProject(project.id);
+    if(manualRoute && params.has('proofread'))await openProofLink(params.getAll('proofread'));
+  }
   else if (!overviewRoute) throw new Error('not_found');
   if (!overviewRoute) requestAnimationFrame(tick);
 }

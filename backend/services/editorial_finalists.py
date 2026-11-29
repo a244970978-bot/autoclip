@@ -58,7 +58,7 @@ def _rank_brief(chapters, cues, call, req):
     options = [c for c in chapters if valid_opening(c, req)]
     refs = [[c['id'], c['second_pass']['edit_hash']] for c in options]
     fallback = {'version': 2, 'request_hash': request_hash(req), 'method': 'source_rank', 'order': refs}
-    if not 2 <= len(options) <= 12:
+    if not 2 <= len(options) <= 30:
         return fallback
     pos = {c['id']: i for i,c in enumerate(cues)}
     cards = {}

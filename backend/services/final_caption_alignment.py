@@ -170,4 +170,4 @@ def load_review(jobdir,data,jid,cid,scenes):
     except (OSError,ValueError,KeyError,TypeError,IndexError):return None
 
 
-TOKEN = re.compile(r'([a-f0-9]{32}):(T[0-9]{2}):[a-f0-9]{64}')
+TOKEN = re.compile(r'([a-f0-9]{32}):([TR][0-9]{2}):[a-f0-9]{64}')

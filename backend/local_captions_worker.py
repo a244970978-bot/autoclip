@@ -58,6 +58,19 @@ def main():
             with reporting(lambda value: atomic(task_path.parent / 'progress.json', {'fraction': value})):
                 generate_subtitle_for_video(video, output_path=subtitle, method='whisper_local', model='small',
                                            language='zh', enable_fallback=False, enable_speaker_diarization=False)
+        elif job['kind'] == 'proofread':
+            from backend.core import project_cancellation
+            from backend.services.caption_acoustic_revision import build_revision,valid_revision
+            from backend.services.caption_term_review import vocabulary
+            if digest(subtitle)!=data['subtitle_sha256']:raise CaptionError('subtitles_changed')
+            terms,_=vocabulary(project/'metadata')
+            with project_cancellation.bind(data['id']):
+                result=build_revision(video,data,project_cancellation.run,terms=terms,
+                    progress=lambda done,total:atomic(task_path.parent/'progress.json',
+                        {'phase':'proofread','done':done,'total':total}))
+            if not valid_revision(result,data) or digest(subtitle)!=data['subtitle_sha256']:
+                raise CaptionError('subtitles_changed')
+            atomic(task_path.parent/'acoustic-revision.json',result)
         elif job['kind'] == 'analyze':
             if digest(subtitle) != data['subtitle_sha256']:
                 raise CaptionError('subtitles_changed')
@@ -80,7 +93,13 @@ def main():
             prior_reading = None if require_hearing else find_prior_reading(project, data, job['id'], task['scope'])
             with local_model(task_path.parent / 'model-runtime.log') as call:
                 reserve = []
-                chapters = task.get('polish_input') or select_edits(data['cues'], task['scope'], data['info']['duration'],
+                retry = job.get('rehear_from')
+                locked = None
+                if retry:
+                    if not require_hearing: raise CaptionError('revision_conflict')
+                    from backend.services.editorial_rehear import failed_field
+                    locked = failed_field(project, data, retry)
+                chapters = locked or task.get('polish_input') or select_edits(data['cues'], task['scope'], data['info']['duration'],
                                         grounded_calls(call, data['cues']), measure, progress, prior_reading=prior_reading,
                                         editing_request=job.get('editing_request'),
                                         reserve_callback=reserve.append if require_hearing else None)
@@ -98,14 +117,40 @@ def main():
                         atomic(task_path.parent/'preselection-input.json', {'version':1, 'job':job['id'],
                                'source':data['source_sha256'], 'subtitle':data['subtitle_sha256'],
                                'request':job['editing_request'], 'report':chapters})
-                        options = {'hearing_data':data, 'auditor':make_auditor(video,data,project_cancellation.run)}
+                        options = {'hearing_data':data, 'auditor':make_auditor(video,data,project_cancellation.run,model_name=job.get('hearing_model','small'))}
                     def polish(batch):
                         return polish_report(batch, data['cues'], measure, call, lambda _span: {}, progress, **options)
-                    if require_hearing:
+                    if locked:
+                        # No repeated full-file generation and no reuse of a former audio or rank verdict.
+                        from backend.services.editorial_preselection import finish_preselection
+                        chapters = finish_preselection(chapters,data,options['auditor'],call,progress)
+                    elif require_hearing:
                         from backend.services.editorial_review_batches import review_batches
                         chapters = review_batches(chapters, reserve, polish)
                     else:
                         chapters = polish(chapters)
+                    if (require_hearing and not chapters['hearing_summary']['qualified']
+                            and not chapters.get('acoustic_passage_review')):
+                        proof_job=next((q for q in reversed(data.get('jobs',[]))
+                            if q.get('kind')=='proofread' and q.get('status')=='completed'
+                            and q.get('subtitle_sha256')==data['subtitle_sha256']),None)
+                        if proof_job:
+                            from backend.services.caption_proof_workspace import read_proof
+                            from backend.services.editorial_stable_passages import propose_stable_passages
+                            from backend.services.editorial_preselection import finish_preselection
+                            from backend.services.editorial_review_batches import review_batches
+                            proof=read_proof(project,data,proof_job['id'])
+                            fresh=propose_stable_passages(chapters,data,proof,call,measure,progress)
+                            if fresh['chapters']:
+                                prior=chapters
+                                audited=finish_preselection(fresh,data,options['auditor'],call,progress)
+                                # Every inherited cut failed. The sealed comparison covers exactly the
+                                # qualified fresh field; retain all previous failures for inspection.
+                                chapters=review_batches(prior,[lambda:audited],lambda batch:batch)
+                            chapters['acoustic_passage_review']={'proof_job':proof_job['id'],
+                                'new_candidates':len(fresh['chapters'])}
+                    if require_hearing:
+                        chapters['hearing_model']=job.get('hearing_model','small')
                     pick = CaptionWorkspace.primary_pick(data, chapters)
                     if pick:
                         winner = next(c for c in chapters['chapters'] if c['id'] == pick['chapter_id'])

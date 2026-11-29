@@ -140,7 +140,7 @@ def review_candidate_scene(workspace,pid,jid,cid,index,run):
     from backend.services.final_caption_alignment import cut_spec
 
     if (not isinstance(jid,str) or not re.fullmatch(r'[a-f0-9]{32}',jid)
-            or not isinstance(cid,str) or not re.fullmatch(r'T[0-9]{2}',cid) or type(index) is not int):
+            or not isinstance(cid,str) or not re.fullmatch(r'[TR][0-9]{2}',cid) or type(index) is not int):
         raise CaptionError('not_found')
     def validated():
         p=workspace.path(pid); raw=p/'raw'; vid=raw/'input.mp4'; srt=raw/'input.srt'

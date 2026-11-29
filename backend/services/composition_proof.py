@@ -27,7 +27,7 @@ def number(value):
 
 def proof_path(folder, jid, cid, *, sentence=False):
     folder = Path(folder)
-    require(re.fullmatch(r'[0-9a-f]{32}', jid) and re.fullmatch(r'T[0-9]{2}', cid))
+    require(re.fullmatch(r'[0-9a-f]{32}', jid) and re.fullmatch(r'[TR][0-9]{2}', cid))
     require(folder.is_absolute() and '..' not in folder.parts and folder.is_dir()
             and folder.name == 'job-' + jid and folder.parent.name == 'metadata')
     # The media worker can stat its trusted checkout, not the user's home above

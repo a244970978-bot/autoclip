@@ -53,6 +53,12 @@ class EditingBrief(BaseModel):
     brief: str = Field(default='', strict=True, max_length=MAX_BRIEF_LENGTH)
 
 
+class AcousticChoices(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: int = Field(ge=1)
+    ids: list[str] = Field(min_length=1,max_length=25000)
+
+
 class AnalysisScope(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     start: float | None = None
@@ -119,7 +125,7 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     @app.get('/projects/{pid}/clips/{jid}/{cid}')
     def clip_page(pid: str, jid: str, cid: str):
         workspace.path(pid)
-        if not re.fullmatch(r'[a-f0-9]{32}', jid) or not re.fullmatch(r'T[0-9]{2}', cid):
+        if not re.fullmatch(r'[a-f0-9]{32}', jid) or not re.fullmatch(r'[TR][0-9]{2}', cid):
             raise CaptionError('not_found')
         return index()
 
@@ -169,6 +175,25 @@ def create_caption_app(workspace: CaptionWorkspace, port: int = 19784):
     @app.post('/api/projects/{pid}/one-click')
     def one_click(pid: str, body: EditingBrief | None = None):
         return {'job': workspace.one_click(pid, brief=body.brief if body is not None else '')}
+
+    @app.post('/api/projects/{pid}/proofread')
+    def start_proofread(pid: str):
+        return {'job': workspace.start_job(pid,'proofread')}
+
+    @app.get('/api/projects/{pid}/proofread/{jid}')
+    def acoustic_choices(pid: str, jid: str):
+        from backend.services.caption_proof_workspace import load_result,visible
+        data = workspace.load(pid)
+        return visible(load_result(workspace,data,jid),data)
+
+    @app.post('/api/projects/{pid}/proofread/{jid}/copy')
+    def acoustic_copy(pid: str, jid: str, body: AcousticChoices):
+        from backend.services.caption_proof_workspace import make_copy
+        return make_copy(workspace,pid,jid,body.revision,body.ids)
+
+    @app.post('/api/projects/{pid}/analysis/{jid}/rehear')
+    def rehear(pid: str, jid: str, model_name: str = 'small'):
+        return {'job': workspace.rehear(pid, jid, model_name=model_name)}
 
     @app.get('/api/projects/{pid}/analysis/{jid}/candidates/{cid}/preview')
     def candidate_preview(pid: str, jid: str, cid: str, director: bool = False, composition: bool = False, sentence: bool = False):

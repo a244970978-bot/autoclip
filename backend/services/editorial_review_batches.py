@@ -12,6 +12,6 @@ def review_batches(initial, reserve, polish):
     second = polish(following)
     # No first-round edit passed hearing + context, so the second round's sealed
     # decision already covers every eligible edit. Keep both sets visible for audit.
-    return dict(second, chapters=first['chapters'] + second['chapters'], review_rounds=2,
+    return dict(second, chapters=first['chapters'] + second['chapters'], review_rounds=first.get('review_rounds',1)+1,
                 hearing_summary={k: counts[k] + second['hearing_summary'][k] for k in counts},
                 selection=dict(second['selection'], reviewed=len(first['chapters']) + len(second['chapters'])))

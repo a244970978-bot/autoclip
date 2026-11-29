@@ -384,6 +384,19 @@ class CaptionWorkspace:
             return self._enqueue(data, 'analyze' if data['cues'] else 'transcribe', one_click=True,
                                  editing_request=request)
 
+    def rehear(self, pid, jid, *, model_name='small'):
+        from backend.services.editorial_rehear import failed_field
+        with self.lock:
+            self.idle()
+            data = self.load(pid)
+            if model_name not in ('small','large-v3'):raise CaptionError('model_unavailable')
+            if model_name=='large-v3':
+                from backend.services.local_hearing_model import verify_large_v3
+                verify_large_v3()
+            field = failed_field(self.path(pid), data, jid)
+            return self._enqueue(data, 'analyze', one_click=True, scope=field['scope'],
+                                 editing_request=field['editing_request'], rehear_from=jid, hearing_model=model_name)
+
     def polish_latest(self, pid):
         with self.lock:
             self.idle()
@@ -398,7 +411,7 @@ class CaptionWorkspace:
                                  polish_input=dict(report, chapters=initial), editing_request=report.get('editing_request'))
 
     def _enqueue(self, data, kind, *, plan_hash=None, approved=False, scope=None,
-                 one_click=False, previous=None, polish_input=None, editing_request=None):
+                 one_click=False, previous=None, polish_input=None, editing_request=None, rehear_from=None, hearing_model='small'):
         """Queue with self.lock held. A continuation and its link are persisted together."""
         self.idle()
         pid = data['id']
@@ -417,7 +430,9 @@ class CaptionWorkspace:
             if not 0 <= a < b <= duration or not 18 <= b-a <= 3*3600:
                 raise CaptionError('analysis_range')
             scope = (a, b)
-        if kind not in ('render', 'transcribe', 'analyze'):
+        if kind == 'proofread' and (not data['cues'] or data['status'] != 'ready'):
+            raise CaptionError('analysis_no_cues')
+        if kind not in ('render', 'transcribe', 'analyze','proofread'):
             raise CaptionError('invalid_job')
         if kind=='render' and 'caption_terms' in data:
             snapshot = data['caption_terms']
@@ -429,6 +444,9 @@ class CaptionWorkspace:
         job = {'id': uuid.uuid4().hex, 'kind': kind, 'status': 'queued', 'created': time.time()}
         if one_click:
             job['one_click'] = True
+            if rehear_from is not None:
+                job['rehear_from'] = rehear_from
+                job['hearing_model'] = hearing_model
             if editing_request is not None and polish_input is None:
                 job['hearing_policy'] = 'opening_claim_v1'
             if editing_request is not None:
@@ -520,7 +538,7 @@ class CaptionWorkspace:
                     raise CaptionError(result.get('error', 'worker_failed'))
                 if job['kind'] == 'transcribe':
                     self.finish_transcript(data, self.path(pid) / 'raw/input.srt')
-                if job['kind'] == 'analyze':
+                if job['kind'] in ('analyze','proofread'):
                     job['subtitle_sha256'] = data['subtitle_sha256']
                 job.update(status='completed', seconds=result['seconds'])
                 if job['kind'] == 'transcribe' and job.get('one_click'):
@@ -590,6 +608,13 @@ class CaptionWorkspace:
                                                 c.get('appeal') if type(c.get('appeal')) is int else 0), reverse=True)
                 pick = self.primary_pick(data, report, choices)
                 report['primary_pick'] = pick
+                if not pick and report.get('hearing_summary',{}).get('qualified') == 0 and report.get('hearing_policy'):
+                    from backend.services.editorial_rehear import failed_field
+                    try:
+                        failed_field(self.path(pid),data,match['id'])
+                        report['can_rehear'] = True
+                    except CaptionError:
+                        report['can_rehear'] = False
                 if report.get('polish_version') == 'polish_2':
                     report['recommended'] = pick['chapter_id'] if pick else None
                     if pick:
@@ -657,7 +682,8 @@ class CaptionWorkspace:
             return None, None
         if (not isinstance(report, dict) or not isinstance(report.get('chapters'), list)
                 or report.get('editing_request') != match.get('editing_request')
-                or report.get('hearing_policy') != match.get('hearing_policy')):
+                or report.get('hearing_policy') != match.get('hearing_policy')
+                or report.get('hearing_model','small') != match.get('hearing_model','small')):
             # Never serve an older or different brief's report as this job's recommendation.
             # Historical jobs without the field still read their original reports.
             return None, None

@@ -33,6 +33,7 @@
       <span class="count" id="candidateCount" hidden></span>
     </div>
     <p id="oneClickStatus" class="muted" role="status"></p>
+    <button id="rehear" hidden data-t="line_rehear"></button>
     <div id="candidatePicker" hidden><ol id="candidateList" class="candidates"></ol></div>
     <div id="analysisCoverage" class="coverage" hidden></div>
     <p class="privacy"><a id="manualLink" href="/" data-t="one_click_manual"></a> · <span data-t="local_notice"></span></p>
@@ -60,6 +61,9 @@
         <input id="previewSeek" type="range" min="0" step=".01" value="0" data-label="one_click_seek" hidden><span id="clock"></span>
         <button class="primary" id="exportCandidate" data-t="导出成片" hidden></button>
       </div>
+      <details id="lineReview" class="line-review" hidden><summary data-t="line_review"></summary>
+        <p class="privacy" data-t="line_help"></p><ol id="lineList"></ol>
+      </details>
       <section id="primaryBrief" class="primary-brief" hidden></section>
       <small id="autoCamera" hidden></small>
       <fieldset id="frameControls" hidden><legend data-t="shot_zoom"></legend><label>× <input id="punch" type="range" min="1" max="3" step=".01"><output id="punchValue"></output></label> <label>X <input id="focusX" type="range" min="0" max="1" step=".01"></label> <label>Y <input id="focusY" type="range" min="0" max="1" step=".01"></label></fieldset>
@@ -94,7 +98,11 @@
 </section>
 <dialog id="editor" aria-labelledby="editorTitle">
   <div class="dialog-head"><h2 id="editorTitle" data-t="full_transcript"></h2><button class="round-close" id="closeEditor" data-label="close_dialog">×</button></div>
-  <p class="privacy" data-t="local_notice"></p><p id="editorError" class="error" role="alert"></p><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>
+  <p class="privacy" data-t="local_notice"></p><p id="editorError" class="error" role="alert"></p><details id="proofPanel" class="lexicon"><summary data-t="proof_heading"></summary><p class="privacy" data-t="proof_help"></p>
+  <div class="line-actions"><button id="proofStart" data-t="proof_run"></button><button id="proofStop" hidden data-t="取消"></button></div>
+  <p id="proofStatus" role="status"></p><ol id="proofRows"></ol><div id="proofPager" hidden><button id="proofPrev" data-label="prev_page">‹</button> <span id="proofPage"></span> <button id="proofNext" data-label="next_page">›</button></div>
+  <button id="proofApply" hidden data-t="proof_copy"></button><audio id="proofAudio" preload="none" hidden></audio>
+</details><details class="lexicon"><summary data-t="terms"></summary><label><span data-t="term_help"></span><textarea id="terms" maxlength="20000" rows="4" placeholder="明辰科技&#10;明晨科技 => 明辰科技"></textarea></label><label>＋ TXT <input id="termFile" type="file" accept=".txt,text/plain"></label><button id="imeTerms" data-t="ime_terms"></button><button id="scanTerms" data-t="find_terms"></button><span id="termCount" role="status"></span><div id="termMatches"></div></details><input id="search" type="search" data-label="search_transcript" placeholder="⌕"><div id="cueList"></div>
   <div class="dialog-foot">
     <div class="paging"><button id="cuePrev" data-label="prev_page">‹</button><span id="cuePage" role="status"></span><button id="cueNext" data-label="next_page">›</button></div>
     <a id="transcriptDownload" data-t="download_transcript" download></a>

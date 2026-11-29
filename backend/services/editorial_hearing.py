@@ -9,40 +9,18 @@ import math
 from pathlib import Path
 import re
 from subprocess import SubprocessError
-import sys
-import unicodedata
 
 from backend.core.project_cancellation import JobStopped, ProjectDeleted, ServiceRestarted
 from backend.services.editorial_polish import reviewed_order_hash
+from backend.services.editorial_spoken_forms import LOGIC, SPECIAL, canonical_parts, normalize
 from backend.services.final_caption_alignment import signature
 from backend.services.local_captions import CaptionError
 
 VERSION='anchor_audio_1'
 ROLES=('opening','claim')
 END=re.compile(r'[。！？!?][”’」』"]*\s*$')
-# These tokens can reverse the meaning of an otherwise high-similarity transcription.
-LOGIC=re.compile(r'没有|不是|不能|不用|不必|不要|不足|不可|不会|并非|除非|只要|只有|如果|必须|至少|最多|'
-                 r'上限|下限|之前|之后|不|没|未|无|非|否|仅')
-SPECIAL=re.compile(r'[a-z]+[a-z0-9]*|[+-]?[0-9十百千万亿]+(?:\.[0-9]+)?'
-                   r'(?:个百分点|人民币|公斤|千克|毫克|公里|千米|毫升|万元|亿元|小时|分钟|'
-                   r'元|角|分|倍|成|份|个|件|年|月|天|次|秒|克|吨|米|升|%)?')
-DIGITS=str.maketrans('零〇一二两三四五六七八九','001223456789')
 VAGUE={'这个','那个','就是','所以','然后','因为','其实','我们','他们','这个事情','怎么说','我觉得','就是说','非常重要'}
-REASONS={'matched','keyword_mismatch','keyword_uncertain','context_mismatch','audio_unavailable','invalid_anchor','invalid_keywords'}
-
-
-def normalize(text):
-    if not isinstance(text,str):raise ValueError('invalid text')
-    text=unicodedata.normalize('NFKC',text).casefold()
-    if sys.platform=='darwin' and not text.isascii():
-        from backend.services.local_emphasis import simplified
-        text=simplified(text)
-    text=text.translate(DIGITS)
-    text=re.sub(r'(?<=[0-9])点(?=[0-9])','.',text)
-    text=re.sub(r'负(?=[0-9])','-',text)
-    text=re.sub(r'正(?=[0-9])','+',text)
-    return ''.join(c for i,c in enumerate(text) if c.isalnum() or c in '%+-'
-                   or (c=='.' and (text[i+1:i+2].isdigit() or (i and text[i-1].isdigit()))))
+REASONS={'matched','keyword_mismatch','keyword_uncertain','keyword_outside_cut','context_mismatch','audio_unavailable','invalid_anchor','invalid_keywords'}
 
 
 def anchor_rows(chapter,data):
@@ -95,9 +73,7 @@ def _times(rows):
 
 
 def _literals(keys,rows,terms):
-    owners=[];txt=''
-    for row in rows:
-        part=normalize(row['text']);txt+=part; owners.extend([row]*len(part))
+    txt,owners=canonical_parts((row['text'],(row['start'],row['end'],1)) for row in rows)
     if not isinstance(keys,list) or not 1<=len(keys)<=5:raise ValueError('missing semantic keywords')
     selected=[]
     for word in keys:
@@ -113,7 +89,7 @@ def _literals(keys,rows,terms):
     literals=[]
     for word in dict.fromkeys(required):
         for m in re.finditer(re.escape(word),txt):
-            literals.append((word,owners[m.start()]['start'],owners[m.end()-1]['end']))
+            literals.append((word,owners[m.start()][0],owners[m.end()-1][1]))
     return txt,literals
 
 
@@ -122,15 +98,15 @@ def _class_context(s):
 
 
 def _view(words,rows,cuts):
-    a,b=rows[0]['start'],rows[-1]['end'];ts=[];chunks=[]
+    a,b=rows[0]['start'],rows[-1]['end'];chunks=[]
     for w in words:
         x,y,p=w['start'],w['end'],w['prob']
         if not all(type(k) in (int,float) and math.isfinite(k) for k in (x,y,p)) or not x<y or not 0<=p<=1:continue
         mid=(x+y)/2
         if (not a-.16<=mid<=b+.16 or not any(s['start']-.08<=mid<=s['end']+.08 for s in cuts)
             or not any(c['start']-.20<=mid<=c['end']+.20 for c in rows)):continue
-        text=normalize(w['text']);chunks.append(text);ts.extend([(x,y,p)]*len(text))
-    return ''.join(chunks),ts
+        chunks.append((w['text'],(x,y,p)))
+    return canonical_parts(chunks)
 
 
 def _locate(view,literal):
@@ -161,7 +137,9 @@ def _judge(txt,literals,views):
 
 
 class HearingSession:
-    def __init__(self,video,data,run,*,decoder=None,terms=None):
+    def __init__(self,video,data,run,*,decoder=None,terms=None,model_name='small'):
+        if model_name not in ('small','large-v3'):raise CaptionError('model_unavailable')
+        self.model_name=model_name
         self.video,self.data,self.run=video,data,run
         self.decoder=decoder or self._read;self.model=None;self.cache={}
         if terms is None:
@@ -175,7 +153,12 @@ class HearingSession:
         from backend.services.caption_term_audio import _listen, _load_model,HZ
         from backend.utils.ffmpeg_utils import get_ffmpeg_path
         import numpy as np
-        if self.model is None:self.model=_load_model()
+        if self.model is None:
+            if self.model_name=='large-v3':
+                from backend.services.local_hearing_model import load_large_v3
+                self.model=load_large_v3()
+            else:
+                self.model=_load_model()
         result=self.run([get_ffmpeg_path(),'-nostdin','-v','error','-protocol_whitelist','file,pipe',
             '-ss',str(a),'-i',str(self.video),'-map','0:a:0','-t',str(b-a),'-vn','-sn','-dn','-ac','1',
             '-ar',str(HZ),'-f','f32le','pipe:1'],capture_output=True,check=True,timeout=65)
@@ -204,22 +187,32 @@ class HearingSession:
             try:
                 a,b=rows[0]['start'],rows[-1]['end'];duration=data['info']['duration']
                 ranges=[(max(0,a-2.8),min(duration,b+2.3)),(max(0,a-6.1),min(duration,b+5.6))]
+                decoded = []
                 if ranges[0]!=ranges[1]:
-                    views=[_view(self._words(x,y),rows,chapter['scenes']) for x,y in ranges]
+                    decoded=[self._words(x,y) for x,y in ranges]
+                    views=[_view(words,rows,chapter['scenes']) for words in decoded]
             except (JobStopped,ProjectDeleted,ServiceRestarted,CaptionError):raise
             except (ValueError,TypeError,OSError,RuntimeError,SubprocessError,ImportError):pass
             count=sum(bool(v[0]) for v in views)
             reason=_judge(txt,literals,views) if count==2 else 'audio_unavailable'
+            if reason=='keyword_mismatch':
+                # Diagnostic only: neighboring audio must NEVER qualify a cut.
+                outside=[normalize(''.join(w['text'] for w in stream)) for stream in decoded]
+                missing=[w for w,_,_ in literals if any(w not in s for s,_ in views)]
+                if missing and all(w in s for w in missing for s in outside):
+                    reason='keyword_outside_cut'
             outcomes[role]={**details,'reads':count,'passed':reason=='matched','reason':reason}
         passed=all(a['passed'] for a in outcomes.values())
-        receipt={**bound,'passed':passed,'reason':'matched' if passed else 'anchor_rejected',
+        receipt={**bound,'matcher_revision':2,'model':self.model_name,'model_revision':(
+                 'edaa852ec7e145841d8ffdb056a99866b5f0a478' if self.model_name=='large-v3' else 'local_small_pinned'),
+                 'passed':passed,'reason':'matched' if passed else 'anchor_rejected',
                  'anchors':outcomes,'keywords':keywords}
         receipt['checksum']=signature(receipt)
         return receipt
 
 
-def make_auditor(video,data,run):
-    return HearingSession(video,data,run).audit
+def make_auditor(video,data,run,*,model_name='small'):
+    return HearingSession(video,data,run,model_name=model_name).audit
 
 
 def audit_candidate(video,chapter,data,run,*,session=None,keywords=None):

@@ -426,7 +426,7 @@ def test_v2_overview_clip_pages_complete_transcript_and_readonly_previews(worksp
     headers = {'Origin': origin, 'X-Autoclip-Local': '1'}
     with TestClient(create_caption_app(workspace), base_url=origin, client=('127.0.0.1', 1234)) as client:
         # Deep links and reloads serve the local application shell, not a server 404.
-        for path in ('/', f'/projects/{pid}/editor', f'/projects/{pid}/clips/{jid}/T01'):
+        for path in ('/', f'/projects/{pid}/editor', f'/projects/{pid}/clips/{jid}/T01', f'/projects/{pid}/clips/{jid}/R01'):
             response = client.get(path)
             assert response.status_code == 200 and response.headers['content-type'].startswith('text/html')
             assert "connect-src 'self'" in response.headers['content-security-policy']

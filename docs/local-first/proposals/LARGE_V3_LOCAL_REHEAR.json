@@ -1,0 +1,45 @@
+{
+  "schema": "autoclip-local-asr-proposal/1",
+  "model_name": "large-v3",
+  "repository": "Systran/faster-whisper-large-v3",
+  "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+  "source": "https://huggingface.co",
+  "local_directory": ".local/downloads/whisper-large-v3-ct2",
+  "purpose": "optional_local_preselection_relisten_only",
+  "requires_explicit_download_approval": true,
+  "files": [
+    {
+      "name": "config.json",
+      "bytes": 2394,
+      "git_blob_sha1": "75336feae814999bae6ccccdecf177639ffc6f9d"
+    },
+    {
+      "name": "model.bin",
+      "bytes": 3087284237,
+      "git_blob_sha1": "e91bbba72de41ca3cdc9a656b17aa9407c7e85b6",
+      "lfs_sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"
+    },
+    {
+      "name": "preprocessor_config.json",
+      "bytes": 340,
+      "git_blob_sha1": "931c77a740890c46365c7ae0c9d350ba3cca908f"
+    },
+    {
+      "name": "tokenizer.json",
+      "bytes": 2480617,
+      "git_blob_sha1": "3a5e2ba63acdcac9a19ba56cf9bd27f185bfff61"
+    },
+    {
+      "name": "vocabulary.json",
+      "bytes": 1068114,
+      "git_blob_sha1": "0adcd01e7c237205d593b707e66dd5d7bc785d2d"
+    }
+  ],
+  "total_bytes": 3090835702,
+  "licenses": {
+    "conversion_card": "MIT",
+    "source_hf_card": "Apache-2.0",
+    "upstream_whisper_readme": "MIT (code and model weights)",
+    "note": "Do not conflate software and weight declarations. Keep all applicable notices; redistribution not proposed."
+  }
+}
