@@ -59,7 +59,7 @@ def _json(parent, name):
         return value if isinstance(value, dict) else None
 
 
-def _read_fields(report):
+def _read_fields(report, allow_partial=False):
     reading = report.get('reading')
     if not isinstance(reading, dict):
         return None
@@ -72,13 +72,17 @@ def _read_fields(report):
         # protocol. Do not infer equivalent reading from older scoring reports.
         return None
     coverage, notes, summary = (reading.get(k) for k in ('coverage', 'sections', 'summary'))
-    if (not isinstance(coverage, dict) or not isinstance(notes, list)
-            or not isinstance(summary, str) or not summary.strip()):
+    if not isinstance(coverage, dict) or not isinstance(notes, list):
         return None
     counts = {k: coverage.get(k) for k in _COUNTS}
-    if (not all(type(n) is int and n > 0 for n in counts.values())
-            or not counts['selected_cues'] == counts['read_cues']
-            or not counts['segments_read'] == counts['segments_total'] == len(notes)):
+    if (not all(type(n) is int and n > 0 for n in counts.values()) or counts['segments_read']!=len(notes)):
+        return None
+    complete = (isinstance(summary,str) and summary.strip() and
+                counts['selected_cues']==counts['read_cues'] and counts['segments_total']==len(notes))
+    partial = (allow_partial and reading.get('contract')==READING_CONTRACT and summary is None and
+               coverage.get('complete') is False and
+               counts['read_cues']<=counts['selected_cues'] and len(notes)<=counts['segments_total'])
+    if not (complete or partial):
         return None
     if not all(isinstance(n, dict) and all(k in n for k in _NOTE)
                and _number(n['start']) and _number(n['end']) for n in notes):
@@ -100,7 +104,7 @@ def _bound_task(task, pid, jid, source_hash, subtitle_hash, expected):
             and _same_scope(task.get('scope'), expected))
 
 
-def find_prior_reading(project, data, current_id, scope):
+def find_prior_reading(project, data, current_id, scope, *, allow_partial=False):
     """Read at most the latest bounded same-project receipts for an exact full scope.
 
     The project snapshot is captured before enqueueing the current analysis.
@@ -150,7 +154,9 @@ def find_prior_reading(project, data, current_id, scope):
                         report = _json(job_fd, 'chapters.json')
                         if report is None or not _same_scope(report.get('scope'), expected):
                             continue
-                        reading = _read_fields(report)
+                        if allow_partial and report.get('pipeline')!='integrated_v3_1':
+                            continue  # Recovery is not a bridge from old models.
+                        reading = _read_fields(report,allow_partial)
                         if reading is None:
                             continue
                         old_task = _json(job_fd, 'task.json')

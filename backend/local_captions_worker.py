@@ -123,9 +123,15 @@ def main():
             require_hearing = job.get('hearing_policy') == 'opening_claim_v1'
             if 'hearing_policy' in job and not require_hearing:
                 raise CaptionError('revision_conflict')
-            # New one-click jobs read the current corrected words afresh. Historical manual analysis
-            # may still reuse neutral readings when the private cache verifies exact source and revision.
-            prior_reading = None if require_hearing else find_prior_reading(project, data, job['id'], task['scope'])
+            # Only reuse neutral, source-bound notes after an incomplete integrated reading.
+            # Never inherit screening, rank, or a hearing verdict.
+            if require_hearing:
+                prior_reading = find_prior_reading(project,data,job['id'],task['scope'],allow_partial=True) if (
+                    job.get('pipeline')=='integrated_v3_1' and not job.get('rehear_from')) else None
+                if prior_reading and prior_reading['summary'] is not None:
+                    prior_reading=None
+            else:
+                prior_reading=find_prior_reading(project,data,job['id'],task['scope'])
             from backend.services.one_click_source_proof import prepare_source_proof,annotate_source_reading,find_source_proof
             # Finish the full audio pass before even starting the text model, not after final ranking.
             with project_cancellation.bind(data['id']):

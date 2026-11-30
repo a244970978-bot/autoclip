@@ -260,3 +260,47 @@ def test_analysis_worker_reuses_reading_and_screens_via_grounded_units(receipts,
     report = json.loads((current/'chapters.json').read_text())
     assert report['reading']['reused'] is SAFE_READER and report['chapters'] == []
     assert stages == (['screen'] if SAFE_READER else ['read', 'synthesis', 'screen'])
+
+
+def test_exact_incomplete_read_receipt_recovers_only_missing_core(receipts, monkeypatch):
+    from backend.services import editorial_selection as selection
+    project,data,add=receipts
+    folder=add(contract=cache.READING_CONTRACT)
+    p=folder/'chapters.json'
+    report=json.loads(p.read_text())
+    report['pipeline']='integrated_v3_1'
+    cues=data['cues']
+    def note(a,b):
+        return dict(first=cues[a]['id'],last=cues[b-1]['id'],start=cues[a]['start'],
+                    end=cues[b-1]['end'],anchor=[cues[a]['id']]*2,summary='合成笔记。')
+    # Missing middle, not the end: must preserve exact order and build a new synthesis.
+    report['reading'].update(sections=[note(0,1),note(3,4)],summary=None,
+        coverage=dict(complete=False,segments_read=2,segments_total=3,read_cues=2,selected_cues=4))
+    _write(p,report)
+    assert cache.find_prior_reading(project,data,CURRENT,SCOPE) is None
+    partial=cache.find_prior_reading(project,data,CURRENT,SCOPE,allow_partial=True)
+    assert partial and partial['summary'] is None
+    monkeypatch.setattr(selection,'windows',lambda source:[(source,0,1),(source,1,3),(source,3,4)])
+    stages=[]
+    def call(_,payload,**kw):
+        phase=payload['stage'];stages.append(phase)
+        if phase=='read':
+            assert [row[0] for row in payload['rows']]==[c['id'] for c in cues[1:3]]
+            enum=kw['schema']['properties']['anchor']['items']['enum']
+            assert enum==[c['id'] for c in cues[1:3]]
+            return dict(note='补齐中间两条字幕。',anchor=enum)
+        if phase=='synthesis':
+            assert [n['first'] for n in payload['notes']]==[cues[i]['id'] for i in (0,1,3)]
+            return dict(summary='仅合成测试的全篇总览。')
+        return {'chapters':[]}
+    r=select_edits(cues,SCOPE,SCOPE[1],call,lambda _:[],prior_reading=partial)
+    assert stages==['read','synthesis','screen','screen','screen']
+    assert r['reading']['reused_sections']==2 and r['reading']['coverage']['complete']
+    # A broken core cannot be skipped or labelled complete on retry.
+    def unavailable(_,p,**kw):
+        assert p['stage']=='read'
+        return None
+    r=select_edits(cues,SCOPE,SCOPE[1],unavailable,lambda _:[],prior_reading=partial)
+    assert not r['reading']['coverage']['complete'] and not r['chapters']
+    bad=dict(partial,sections=[dict(note(0,1),anchor=[cues[1]['id']]*2),note(3,4)])
+    assert selection._partial_reading(bad,selection.windows(cues))=={}

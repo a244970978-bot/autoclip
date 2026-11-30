@@ -139,6 +139,33 @@ def _known_reading(prior, sections):
         return None
 
 
+def _partial_reading(prior, sections):
+    """Recover only exact, ordered, non-duplicated cores with grounded anchors."""
+    if (not isinstance(prior,dict) or prior.get('contract')!=READING_CONTRACT
+            or prior.get('summary') is not None):
+        return {}
+    try:
+        notes=prior['sections'];bounds=prior['coverage']
+        if (not isinstance(notes,list) or len(notes)!=bounds['segments_read'] or
+                len(sections)!=bounds['segments_total'] or
+                sum(b-a for _,a,b in sections)!=bounds['selected_cues']):
+            return {}
+        positions={(rows[a]['id'],rows[b-1]['id']):i for i,(rows,a,b) in enumerate(sections)}
+        kept={};count=0;prev=-1
+        for note in notes:
+            i=positions[note['first'],note['last']]
+            if i<=prev:
+                return {}
+            rows,a,b=sections[i]
+            n=_read_note({'note':note['summary'],'anchor':note['anchor']},rows,a,b)
+            if n['start']!=note['start'] or n['end']!=note['end']:
+                return {}
+            prev=i;kept[i]=n;count+=b-a
+        return kept if count==bounds['read_cues'] else {}
+    except (KeyError,TypeError,ValueError):
+        return {}
+
+
 def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None, *, prior_reading=None, editing_request=None, reserve_callback=None):
     """Read every cue and synthesize context before selecting or measuring any audio."""
     request = checked_request(editing_request)
@@ -179,6 +206,7 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
     summary = None
     discovered, qualified, below_threshold, invalid = 0, [], 0, 0
     cached = _known_reading(prior_reading, sections)
+    recovered = _partial_reading(prior_reading, sections) if cached is None else {}
     comparison = 'rubric_only'
 
     def report(chapters, complete, *, limited=False):
@@ -189,6 +217,7 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
                 'failed_windows': skipped, 'needs_review': True,
                 'comparison': comparison,
                 'reading': {'contract': READING_CONTRACT, 'reused': cached is not None,
+                            **({'reused_sections':len(recovered)} if recovered else {}),
                             'summary': summary, 'sections': reading,
                             'coverage': {'complete': complete, 'selected_cues': len(source),
                                          'read_cues': read_cues, 'screened_cues': screened_cues,
@@ -203,9 +232,14 @@ def select_edits(cues, scope, duration, call, measure, progress=lambda *_: None,
     if cached is not None:
         reading, summary = cached
         read_cues = len(source)
-    for rows, a, b in ([] if cached is not None else sections):
-        payload = {'rows': _rows(rows), 'core_first': rows[a]['id'], 'core_last': rows[b-1]['id']}
-        note = retry('read', READ, payload, READ_SCHEMA, 265, lambda raw: _read_note(raw, rows, a, b))
+    for i,(rows,a,b) in enumerate([] if cached is not None else sections):
+        note=recovered.get(i)
+        if note is None:
+            payload = {'rows': _rows(rows[a:b] if recovered else rows), 'core_first': rows[a]['id'], 'core_last': rows[b-1]['id']}
+            schema = (_object({'note':READ_SCHEMA['properties']['note'],
+                               'anchor':_array({'type':'string','enum':[c['id'] for c in rows[a:b]]},2,2)})
+                      if recovered else READ_SCHEMA)
+            note = retry('read', READ, payload, schema, 265, lambda raw: _read_note(raw, rows, a, b))
         if note is not None:
             reading.append(note)
             read_cues += b - a
