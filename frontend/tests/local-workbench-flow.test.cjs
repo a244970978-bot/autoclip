@@ -9,6 +9,13 @@ test('only bound local cards and exact page routes can play; never trust an arbi
  for(const id of ['T1','<img>','/','T003'])assert.equal(w.clipPath(a,b,id),null);
  assert.equal(w.clipPath(a,'other','R02'),null);assert.equal(w.clock(3755),'1:02:35');
 });
+test('reopening the workbench starts at existing projects and results have a direct address',()=>{
+ const w=core();
+ assert.equal(w.route('').view,'queue');
+ assert.equal(w.route('#library').view,'library');
+ assert.equal(w.route('#import').view,'import');
+ assert.equal(w.route('#queue').view,'queue');
+});
 test('stars always trace to the reported ten-point rubric; incomplete or contradictory evidence is not a score',()=>{
  const w=core();const scores={evidence:2,payoff:1,independence:2,relevance:2,novelty:2};
  assert.equal(w.stars({scores,stars:5}),5);assert.equal(w.stars({scores,stars:4}),null);

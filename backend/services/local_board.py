@@ -228,6 +228,9 @@ class Board:
         if state=='ready':
             outcome=self.cards(pid)
             state=outcome['state'];review=outcome.get('review')
+            playable=sum(not c['hidden'] for c in outcome['cards'])
+        else:
+            playable=None
         if j and state in ('transcribing','analyzing','working') and ID.fullmatch(j['id']):
             f=p/'metadata'/('job-'+j['id'])/'progress.json'
             if f.is_file() and not f.is_symlink() and not f.parent.is_symlink() and f.stat().st_size<8192:
@@ -239,6 +242,7 @@ class Board:
         if type(done)!=int or type(total)!=int or not 0<=done<=total or total<=0:done=total=None
         return dict(id=pid,name=d['name'],state=state,duration=d['info']['duration'],job_id=j['id'] if j else None,
                     **({'review':review} if review else {}),
+                    **({'playable_count':playable} if playable is not None else {}),
                     phase=phase if isinstance(phase,str) and re.fullmatch('[a-z_]{1,48}',phase) else '',
                     done=done,total=total,error=(j or {}).get('one_click_error') or (j or {}).get('error') or (d.get('board') or {}).get('error'))
 

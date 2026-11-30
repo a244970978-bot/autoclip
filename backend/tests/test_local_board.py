@@ -188,6 +188,7 @@ def test_queue_never_calls_unplayable_finished_analysis_ready(workspace,monkeypa
     board=Board(workspace)
     row=board.projects()['projects'][0]
     assert row['state']=='empty'
+    assert row['playable_count']==0
     assert row['review']==dict(attempted=1,audio_passed=0,qualified=0,reason='speech_unconfirmed')
     assert board.cards(pid)['cards']==[]
     # A new live attempt supersedes the prior empty result, without restarting any task.
@@ -201,5 +202,6 @@ def test_genuine_completed_candidate_is_still_ready(workspace,monkeypatch):
     from backend.services.local_board import Board
     pid,*_=install_field(workspace,monkeypatch)
     board=Board(workspace)
-    assert board.projects()['projects'][0]['state']=='ready'
+    row=board.projects()['projects'][0]
+    assert row['state']=='ready' and row['playable_count']==1
     assert board.cards(pid)['cards']

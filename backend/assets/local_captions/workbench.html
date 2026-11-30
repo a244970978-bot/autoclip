@@ -11,11 +11,11 @@
 <body class="wb">
   <header class="w-head">
     <div class="w-rail">
-      <a class="w-brand" href="/workbench#import" aria-label="齐论 AI · AutoClip">
+      <a class="w-brand" href="/workbench" aria-label="齐论 AI · AutoClip">
         <img id="brandLogo" src="/assets/workbench-brand.png" alt="齐论 AI" width="138" height="40">
         <span id="brandText" hidden>齐论 AI</span><span class="w-product">AutoClip</span>
       </a>
-      <nav><a id="navImport" href="#import" data-w="import"></a><a id="navQueue" href="#queue" data-w="queue"></a></nav>
+      <nav><a id="navQueue" href="#queue" data-w="queue"></a><a id="navLibrary" href="#library" data-w="library"></a><a id="navImport" href="#import" data-w="import"></a></nav>
       <div class="w-header-end"><div class="w-local"><i></i><span data-w="private"></span></div><select id="lang" aria-label="Language"></select></div>
     </div>
   </header>
@@ -40,6 +40,10 @@
       </svg>
     </section>
     <ol id="steps" class="w-steps"></ol>
+    <section id="projectShortcut" class="w-project-shortcut" hidden aria-labelledby="existingTitle">
+      <div><strong id="existingTitle" data-w="existingProjects"></strong><p id="existingCount"></p></div>
+      <a class="w-result-link" href="#library" data-w="goResults"></a><a href="#queue" data-w="queue"></a>
+    </section>
     <section id="importPage" hidden>
       <div class="w-import-grid">
         <article class="w-panel">
@@ -61,7 +65,7 @@
       </div>
     </section>
     <section id="queuePage" hidden>
-      <div class="w-list-panel"><div class="w-section-head"><h2 data-w="queue"></h2><small id="queueCount"></small></div><div id="queueRows"></div></div>
+      <div class="w-list-panel"><div class="w-section-head"><h2 id="projectListTitle" data-w="queue"></h2><small id="queueCount"></small><span class="w-spacer"></span><a id="newProject" href="#import" data-w="newProject"></a></div><div id="queueRows"></div></div>
     </section>
     <section id="clipsPage" hidden>
       <div class="w-section-head w-clips-tools"><a href="#queue" data-w="back"></a><span id="clipsCount" class="w-count" hidden></span><span class="w-spacer"></span><label class="w-choice"><input id="showFrames" type="checkbox"><span data-w="frames"></span></label></div>
