@@ -73,6 +73,19 @@ def rubric(scores):
     return (sum(scores.values())+1)//2,[k for k in CRITERIA if scores[k]==2]
 
 
+def review_summary(report):
+    """Counts, never private ASR text, from a completed but unplayable analysis."""
+    if report.get('reading',{}).get('coverage',{}).get('complete') is not True:
+        return dict(reason='reading_incomplete')
+    h=report.get('hearing_summary',{})
+    if not all(type(h.get(k)) is int and h[k]>=0 for k in ('attempted','audio_passed','qualified')):
+        return None
+    if not 0<=h['qualified']<=h['audio_passed']<=h['attempted'] or not h['attempted'] or h['qualified']:
+        return None
+    return {**{k:h[k] for k in ('attempted','audio_passed','qualified')},
+            'reason':'speech_unconfirmed' if not h['audio_passed'] else 'context_unconfirmed'}
+
+
 def _word(v,limit):
     return v[:limit] if isinstance(v,str) else ''
 
@@ -211,6 +224,10 @@ class Board:
 
     def snapshot(self,d):
         state,j=_status(d);pid=d['id'];p=self.ws.path(pid);progress={}
+        review=None
+        if state=='ready':
+            outcome=self.cards(pid)
+            state=outcome['state'];review=outcome.get('review')
         if j and state in ('transcribing','analyzing','working') and ID.fullmatch(j['id']):
             f=p/'metadata'/('job-'+j['id'])/'progress.json'
             if f.is_file() and not f.is_symlink() and not f.parent.is_symlink() and f.stat().st_size<8192:
@@ -221,6 +238,7 @@ class Board:
         done,total=progress.get('done'),progress.get('total')
         if type(done)!=int or type(total)!=int or not 0<=done<=total or total<=0:done=total=None
         return dict(id=pid,name=d['name'],state=state,duration=d['info']['duration'],job_id=j['id'] if j else None,
+                    **({'review':review} if review else {}),
                     phase=phase if isinstance(phase,str) and re.fullmatch('[a-z_]{1,48}',phase) else '',
                     done=done,total=total,error=(j or {}).get('one_click_error') or (j or {}).get('error') or (d.get('board') or {}).get('error'))
 
@@ -235,12 +253,12 @@ class Board:
         with self.ws.lock:
             d=_data(self.ws,pid);state,j=_status(d)
             jid=j['id'] if j else None
-            rows=[]
+            rows=[];review=None
             if state=='ready':
                 folder=self.ws.path(pid);file=folder/'metadata'/('job-'+jid)/'chapters.json'
                 mark=file.stat() if file.is_file() and not file.is_symlink() and not file.parent.is_symlink() else None
                 key=(pid,jid,d['revision'],d['subtitle_sha256'],mark.st_mtime_ns,mark.st_ctime_ns,mark.st_size) if mark else None
-                if key and key in self._cache:rows=self._cache[key]
+                if key and key in self._cache:rows,review=self._cache[key]
                 else:
                     match,r=self.ws._analysis_result(d,jid)
                     if not match or not r:
@@ -251,12 +269,14 @@ class Board:
                     else:
                         pick=self.ws.primary_pick(d,r)
                         rows=_render(d,r,pick,verified,self.ws._preview_draft)
+                        if not rows:review=review_summary(r)
                         if key:
-                            self._cache[key]=rows
+                            self._cache[key]=(rows,review)
                             if len(self._cache)>16:self._cache.popitem(last=False)
             flags=_visibility(self.ws,pid) if rows else {}
             rows=[dict(r,hidden=jid+':'+r['id'] in flags) for r in rows]
             return dict(project_id=pid,job_id=jid,state='empty' if not rows and state=='ready' else state,cards=rows,
+                        **({'review':review} if review else {}),
                         hidden_count=sum(r['hidden'] for r in rows))
 
     def visibility(self,pid,jid,cid,hidden):

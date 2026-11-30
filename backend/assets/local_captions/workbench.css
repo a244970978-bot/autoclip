@@ -243,3 +243,8 @@ body.w-detail {--secondary:var(--muted);--accent:var(--red);--soft:var(--tint)}
   .w-detail .viewer-tools {flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:reduce) {.wb *,.w-detail * {scroll-behavior:auto}}
+.w-job .w-result-note {font-size:13px;color:var(--rouge);margin-top:7px;max-width:680px}
+.w-empty h2 {font-size:18px;margin-bottom:8px}
+.w-empty p {margin-bottom:12px}
+.w-empty a {color:var(--red);font-weight:650}
+.w-job[data-state=empty] .w-pill {background:var(--tint);color:var(--rouge)}

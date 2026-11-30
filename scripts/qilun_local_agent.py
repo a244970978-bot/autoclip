@@ -8,7 +8,7 @@ from pathlib import Path
 
 HEX=re.compile(r'[a-f0-9]{32}\Z')
 CLIP=re.compile(r'[TR][0-9]{2}\Z')
-STATES={'queued','running','completed','waiting','transcribing','analyzing','working','ready','idle','failed','cancelled'}
+STATES={'queued','running','completed','waiting','transcribing','analyzing','working','ready','empty','idle','failed','cancelled'}
 INTENTS={'pauses':'只剪本条可确认的多余气口，不删实词。',
          'shorter':'本条稍短一些，保留原意和条件。',
          'slower':'本条稍放慢，让句子容易听懂。',

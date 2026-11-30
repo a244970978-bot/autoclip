@@ -82,7 +82,8 @@ def test_real_sealed_cards_hide_restore_only_that_cut_and_reject_new_run(workspa
 def test_rejected_candidate_does_not_receive_stars_or_playback_url(workspace,monkeypatch):
     from backend.services.local_board import Board
     pid,jid,_,_=install_field(workspace,monkeypatch,good=False)
-    assert Board(workspace).cards(pid)==dict(project_id=pid,job_id=jid,state='empty',hidden_count=0,cards=[])
+    result=Board(workspace).cards(pid)
+    assert {k:v for k,v in result.items() if k!='review'}==dict(project_id=pid,job_id=jid,state='empty',hidden_count=0,cards=[])
 
 
 def test_limits_invalid_source_and_busy_item_cancellation_require_observed_job(workspace,fixture_media,monkeypatch):
@@ -178,3 +179,27 @@ def test_missing_disk_space_leaves_no_queued_placeholder(workspace,fixture_media
     monkeypatch.setattr(workspace,'space',no_space)
     with pytest.raises(CaptionError,match='disk_full'):b.ingest(io.BytesIO(source_bytes(fixture_media)),'full.mp4','3'*32)
     assert b.projects()['projects']==[] and not list(workspace.root.glob('.board-upload-*'))
+
+def test_queue_never_calls_unplayable_finished_analysis_ready(workspace,monkeypatch):
+    from backend.services.local_board import Board
+    pid,jid,data,r=install_field(workspace,monkeypatch,good=False)
+    r['hearing_summary']=dict(attempted=1,audio_passed=0,qualified=0)
+    atomic(workspace.path(pid)/'metadata'/('job-'+jid)/'chapters.json',r)
+    board=Board(workspace)
+    row=board.projects()['projects'][0]
+    assert row['state']=='empty'
+    assert row['review']==dict(attempted=1,audio_passed=0,qualified=0,reason='speech_unconfirmed')
+    assert board.cards(pid)['cards']==[]
+    # A new live attempt supersedes the prior empty result, without restarting any task.
+    data['jobs'].append(dict(data['jobs'][0],id='e'*32,status='running'))
+    workspace.put(data)
+    row=board.projects()['projects'][0]
+    assert row['state']=='analyzing' and 'review' not in row
+
+
+def test_genuine_completed_candidate_is_still_ready(workspace,monkeypatch):
+    from backend.services.local_board import Board
+    pid,*_=install_field(workspace,monkeypatch)
+    board=Board(workspace)
+    assert board.projects()['projects'][0]['state']=='ready'
+    assert board.cards(pid)['cards']

@@ -69,7 +69,12 @@ globalThis.BoardText = {
     "demoProjects": "查看示例项目",
     "frameCheck": "核对说话人与取景",
     "captionCheck": "剪后校听与字幕对齐",
-    "fileDetails": "格式与限制"
+    "fileDetails": "格式与限制",
+    "reviewResult": "查看复核结果",
+    "sourceReview": "查看原片与字幕",
+    "hearingFailed": "执行结束，但所有候选的开头与核心句原声核对都未通过，尚不能作为已验证预览。",
+    "contextFailed": "执行结束，候选未通过完整语境复核，尚无合格预览。",
+    "readingFailed": "全篇通读未完成，不能标为候选已就绪。"
   },
   "en": {
     "studio": "Local editing studio",
@@ -139,7 +144,12 @@ globalThis.BoardText = {
     "demoProjects": "View demo projects",
     "frameCheck": "Checking speaker and framing",
     "captionCheck": "Checking edited audio and aligning subtitles",
-    "fileDetails": "File requirements"
+    "fileDetails": "File requirements",
+    "reviewResult": "Review results",
+    "sourceReview": "Original video and captions",
+    "hearingFailed": "Processing finished, but no candidate passed the opening and key-claim audio checks. No verified preview is ready.",
+    "contextFailed": "No candidate passed the full context review. No qualified preview is ready.",
+    "readingFailed": "The full reading is incomplete; candidates are not ready."
   },
   "zh-TW": {
     "studio": "本機剪輯工作室",
@@ -209,7 +219,12 @@ globalThis.BoardText = {
     "demoProjects": "查看範例專案",
     "frameCheck": "核對說話者與取景",
     "captionCheck": "剪輯後校聽與字幕對齊",
-    "fileDetails": "格式與限制"
+    "fileDetails": "格式與限制",
+    "reviewResult": "查看複核結果",
+    "sourceReview": "查看原片與字幕",
+    "hearingFailed": "執行已結束，但所有候選的開頭與核心句原聲核對未通過，尚無已驗證預覽。",
+    "contextFailed": "候選未通過完整語境複核，尚無合格預覽。",
+    "readingFailed": "全文通讀未完成，候選尚未就緒。"
   },
   "ja": {
     "studio": "ローカル編集室",
@@ -279,7 +294,12 @@ globalThis.BoardText = {
     "demoProjects": "サンプルプロジェクトを見る",
     "frameCheck": "話者と構図を確認中",
     "captionCheck": "編集後の音声確認と字幕の同期",
-    "fileDetails": "形式と制限"
+    "fileDetails": "形式と制限",
+    "reviewResult": "確認結果を見る",
+    "sourceReview": "元動画と字幕",
+    "hearingFailed": "処理は終了しましたが、冒頭と核心部分の音声照合に合格した候補がなく、検証済みプレビューはありません。",
+    "contextFailed": "文脈の確認に合格した候補はありません。",
+    "readingFailed": "全文の読み取りが未完了のため、候補はまだ準備できていません。"
   },
   "de": {
     "studio": "Lokales Schnittstudio",
@@ -349,7 +369,12 @@ globalThis.BoardText = {
     "demoProjects": "Beispielprojekte ansehen",
     "frameCheck": "Sprecher und Ausschnitt prüfen",
     "captionCheck": "Ton nach dem Schnitt prüfen und Untertitel ausrichten",
-    "fileDetails": "Dateiformat und Limits"
+    "fileDetails": "Dateiformat und Limits",
+    "reviewResult": "Prüfergebnis",
+    "sourceReview": "Original und Untertitel",
+    "hearingFailed": "Verarbeitung beendet, aber kein Kandidat bestand die Audioprüfung von Einstieg und Kernaussage. Keine bestätigte Vorschau.",
+    "contextFailed": "Kein Kandidat bestand die Kontextprüfung.",
+    "readingFailed": "Die vollständige Lektüre ist unvollständig; keine fertigen Kandidaten."
   },
   "fr": {
     "studio": "Studio de montage local",
@@ -419,7 +444,12 @@ globalThis.BoardText = {
     "demoProjects": "Voir les projets de démonstration",
     "frameCheck": "Vérification de la personne qui parle et du cadrage",
     "captionCheck": "Vérification audio après montage et alignement des sous-titres",
-    "fileDetails": "Format et limites"
+    "fileDetails": "Format et limites",
+    "reviewResult": "Voir le bilan",
+    "sourceReview": "Original et sous-titres",
+    "hearingFailed": "Le traitement est terminé, mais aucun extrait n’a passé la vérification audio du début et de l’idée centrale. Aucun aperçu validé.",
+    "contextFailed": "Aucun extrait n’a passé la vérification du contexte.",
+    "readingFailed": "La lecture intégrale est incomplète ; les extraits ne sont pas prêts."
   },
   "es": {
     "studio": "Estudio local",
@@ -489,7 +519,12 @@ globalThis.BoardText = {
     "demoProjects": "Ver proyectos de ejemplo",
     "frameCheck": "Comprobando hablante y encuadre",
     "captionCheck": "Revisando el audio y alineando los subtítulos tras el montaje",
-    "fileDetails": "Formato y límites"
+    "fileDetails": "Formato y límites",
+    "reviewResult": "Ver revisión",
+    "sourceReview": "Vídeo original y subtítulos",
+    "hearingFailed": "El proceso terminó, pero ningún candidato superó la revisión de audio del inicio y la idea central. No hay vista previa verificada.",
+    "contextFailed": "Ningún candidato superó la revisión de contexto.",
+    "readingFailed": "La lectura completa no ha terminado; los candidatos no están listos."
   },
   "pt": {
     "studio": "Estúdio local",
@@ -559,7 +594,12 @@ globalThis.BoardText = {
     "demoProjects": "Ver projetos de exemplo",
     "frameCheck": "Verificando quem fala e o enquadramento",
     "captionCheck": "Verificando o áudio editado e alinhando as legendas",
-    "fileDetails": "Formato e limites"
+    "fileDetails": "Formato e limites",
+    "reviewResult": "Ver revisão",
+    "sourceReview": "Original e legendas",
+    "hearingFailed": "O processamento terminou, mas nenhum candidato passou na verificação de áudio da abertura e da ideia central. Não há prévia validada.",
+    "contextFailed": "Nenhum candidato passou na revisão de contexto completo.",
+    "readingFailed": "A leitura integral não terminou; os candidatos não estão prontos."
   },
   "ru": {
     "studio": "Локальная студия",
@@ -629,7 +669,12 @@ globalThis.BoardText = {
     "demoProjects": "Посмотреть примеры проектов",
     "frameCheck": "Проверка говорящего и кадрирования",
     "captionCheck": "Проверка звука и синхронизация субтитров после монтажа",
-    "fileDetails": "Формат и ограничения"
+    "fileDetails": "Формат и ограничения",
+    "reviewResult": "Результат проверки",
+    "sourceReview": "Оригинал и субтитры",
+    "hearingFailed": "Обработка завершена, но ни один фрагмент не прошёл проверку звука начала и ключевой мысли. Проверенного предпросмотра нет.",
+    "contextFailed": "Ни один фрагмент не прошёл проверку полного контекста.",
+    "readingFailed": "Чтение всего материала не завершено; фрагменты ещё не готовы."
   },
   "ko": {
     "studio": "로컬 편집실",
@@ -699,7 +744,12 @@ globalThis.BoardText = {
     "demoProjects": "예시 프로젝트 보기",
     "frameCheck": "화자와 구도 확인 중",
     "captionCheck": "편집 후 음성 확인 및 자막 정렬 중",
-    "fileDetails": "형식 및 제한"
+    "fileDetails": "형식 및 제한",
+    "reviewResult": "검토 결과",
+    "sourceReview": "원본 및 자막",
+    "hearingFailed": "처리는 끝났지만 도입부와 핵심 문장의 음성 검증을 통과한 후보가 없습니다. 검증된 미리보기가 아직 없습니다.",
+    "contextFailed": "전체 맥락 검토를 통과한 후보가 없습니다.",
+    "readingFailed": "전체 읽기가 완료되지 않아 후보가 준비되지 않았습니다."
   },
   "id": {
     "studio": "Studio lokal",
@@ -769,7 +819,12 @@ globalThis.BoardText = {
     "demoProjects": "Lihat proyek contoh",
     "frameCheck": "Memeriksa pembicara dan bingkai",
     "captionCheck": "Memeriksa audio hasil suntingan dan menyelaraskan takarir",
-    "fileDetails": "Format dan batas"
+    "fileDetails": "Format dan batas",
+    "reviewResult": "Hasil peninjauan",
+    "sourceReview": "Video asli dan takarir",
+    "hearingFailed": "Proses selesai, tetapi tak ada kandidat yang lolos pemeriksaan audio pembuka dan gagasan utama. Belum ada pratinjau terverifikasi.",
+    "contextFailed": "Tak ada kandidat yang lolos pemeriksaan konteks lengkap.",
+    "readingFailed": "Pembacaan lengkap belum selesai; kandidat belum siap."
   },
   "vi": {
     "studio": "Phòng dựng cục bộ",
@@ -839,7 +894,12 @@ globalThis.BoardText = {
     "demoProjects": "Xem dự án mẫu",
     "frameCheck": "Kiểm tra người nói và khung hình",
     "captionCheck": "Kiểm tra âm thanh sau khi cắt và căn phụ đề",
-    "fileDetails": "Định dạng và giới hạn"
+    "fileDetails": "Định dạng và giới hạn",
+    "reviewResult": "Kết quả rà soát",
+    "sourceReview": "Video gốc và phụ đề",
+    "hearingFailed": "Đã xử lý xong nhưng không đoạn nào vượt qua kiểm tra âm thanh phần mở đầu và ý chính. Chưa có bản xem trước được xác minh.",
+    "contextFailed": "Chưa có đoạn nào vượt qua rà soát ngữ cảnh đầy đủ.",
+    "readingFailed": "Chưa đọc xong toàn bộ; các đoạn chưa sẵn sàng."
   },
   "tr": {
     "studio": "Yerel kurgu stüdyosu",
@@ -909,6 +969,11 @@ globalThis.BoardText = {
     "demoProjects": "Örnek projeleri aç",
     "frameCheck": "Konuşmacı ve kadraj kontrol ediliyor",
     "captionCheck": "Kurgu sesi ve altyazı eşlemesi kontrol ediliyor",
-    "fileDetails": "Biçim ve sınırlar"
+    "fileDetails": "Biçim ve sınırlar",
+    "reviewResult": "İnceleme sonucu",
+    "sourceReview": "Özgün video ve altyazı",
+    "hearingFailed": "İşlem bitti ancak hiçbir aday giriş ve ana görüşün ses denetimini geçemedi. Doğrulanmış önizleme hazır değil.",
+    "contextFailed": "Hiçbir aday tam bağlam incelemesini geçemedi.",
+    "readingFailed": "Metnin tümü okunmadı; adaylar hazır değil."
   }
 };
