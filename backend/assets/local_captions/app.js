@@ -328,7 +328,7 @@ function updateFraming(v, scene, apply, editable) {
 function captionGeometry(profile,height) {
   const font=Number.isFinite(profile?.font_fraction)&&profile.font_fraction>=.005&&profile.font_fraction<=.12?profile.font_fraction:10.4/288;
   const bottom=Number.isFinite(profile?.bottom_fraction)&&profile.bottom_fraction>=.02&&profile.bottom_fraction<=.2?profile.bottom_fraction:.10;
-  return {font:Math.max(10,height*font),bottom:height*bottom};
+  return {font:Math.max(12,height*font),bottom:height*bottom};
 }
 function updateCaption() {
   if (!current || overviewRoute || $('clipStudio').hidden) return;

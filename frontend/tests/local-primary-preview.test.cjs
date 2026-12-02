@@ -655,6 +655,6 @@ test('subtitle size follows player height while paused and is not tied to a wide
  const a=v.run('captionGeometry({font_fraction:10.4/288,bottom_fraction:.1},500)');
  const b=v.run('captionGeometry({font_fraction:10.4/288,bottom_fraction:.1},250)');
  assert(a.font<19 && a.font>17);
- assert.equal(b.font,10);assert.equal(a.bottom,50);assert.equal(b.bottom,25);
+ assert.equal(b.font,12);assert.equal(a.bottom,50);assert.equal(b.bottom,25);
  assert(v.run("captionGeometry({font_fraction:Infinity},400).font")<16);
 });
