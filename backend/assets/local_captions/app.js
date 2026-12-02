@@ -325,11 +325,22 @@ function updateFraming(v, scene, apply, editable) {
   $('punch').value = scene?.punch || 1; $('punchValue').textContent = z.toFixed(2);
   $('focusX').value=x; $('focusY').value=y;
 }
+function captionGeometry(profile,height) {
+  const font=Number.isFinite(profile?.font_fraction)&&profile.font_fraction>=.005&&profile.font_fraction<=.12?profile.font_fraction:10.4/288;
+  const bottom=Number.isFinite(profile?.bottom_fraction)&&profile.bottom_fraction>=.02&&profile.bottom_fraction<=.2?profile.bottom_fraction:.10;
+  return {font:Math.max(10,height*font),bottom:height*bottom};
+}
 function updateCaption() {
   if (!current || overviewRoute || $('clipStudio').hidden) return;
   const v = $('video'), isPreview = showingPreview(), draft = viewedDraft(), scene = draft.scenes[sceneIndex];
   updateFraming(v, scene, !sourceMode && !rendered, isPreview);
   const track = isPreview ? activePreview.track : candidateEdit?.seed ? seedTrack() : current.track;
+  const height=$('stage').clientHeight;
+  if(Number.isFinite(height)&&height>0){
+    const geometry=captionGeometry(track?.typography,height);
+    $('caption').style.fontSize=geometry.font.toFixed(2)+'px';
+    $('caption').style.bottom=geometry.bottom.toFixed(2)+'px';
+  }
   // Use exactly the final, paginated output track. Source cues are for the raw
   // video viewer, not a subtitle fallback for an edited/retimed preview.
   const frameTime = v.seeking || v.readyState < 2 ? null
@@ -1575,6 +1586,10 @@ async function approveExport() {
   }
 }
 async function start() {
+  if(typeof ResizeObserver!=='undefined'){
+    const observer=new ResizeObserver(()=>updateCaption());
+    observer.observe($('stage'));
+  }
   messages = await (await fetch('/assets/locales.json')).json();
   for (const code of Object.keys(messages)) { const option = text('option', code); option.value = code; $('language').append(option); }
   if (!messages[language]) language = 'zh'; $('language').value = language; translate();

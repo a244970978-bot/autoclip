@@ -72,7 +72,7 @@ def parse_cues(path: Path, duration: float) -> list[dict]:
 
 def caption_track(cues, draft: dict, source_info: dict, fixes=(), *, term_fixes=()) -> dict:
     """One final cut clock; apply accepted spellings to this scene only, never to the source."""
-    from backend.services.publish_export import slice_srt, subtitle_line_limit
+    from backend.services.publish_export import slice_srt, SUBTITLE_STYLES, portrait_subtitle_style
     from backend.services.studio.models import Draft
     from backend.services.final_caption_alignment import cut_spec, offsets
     d = Draft.model_validate(draft)
@@ -80,7 +80,19 @@ def caption_track(cues, draft: dict, source_info: dict, fixes=(), *, term_fixes=
     if source_info.get('rotation',0) % 180 == 90:
         wh = wh[::-1]
     width, height = (int(x)//2*2 for x in {'portrait': (1080,1920), 'landscape': (1920,1080)}.get(d.aspect, wh))
-    line_limit = subtitle_line_limit(width,height,d.subtitle_style)
+    # Explicit local-only type profile. Browser, burned subtitles and SRT share
+    # the same shorter two-line pages; legacy upstream export styles stay intact.
+    ass_style=SUBTITLE_STYLES.get(d.subtitle_style,SUBTITLE_STYLES['clean'])
+    ass_style=re.sub(r'Fontsize=([0-9.]+)',lambda m:'Fontsize='+str(round(float(m[1])*.65,2)),ass_style)
+    ass_style=re.sub(r'Outline=([0-9.]+)',lambda m:'Outline='+str(round(float(m[1])*.65,2)),ass_style)
+    ass_style=re.sub(r'MarginV=[0-9.]+','MarginV=28.8',ass_style)
+    if height>width:
+        ass_style=portrait_subtitle_style(ass_style)
+    line_limit=14 if height>=width else 18
+    typography=dict(version=1,line_limit=line_limit,
+                    font_fraction=float(re.search(r'Fontsize=([0-9.]+)',ass_style)[1])/288,
+                    bottom_fraction=float(re.search(r'MarginV=([0-9.]+)',ass_style)[1])/288,
+                    ass_style=ass_style)
     clock = offsets(cut_spec(draft['scenes']))
     corrections = {(n,k):(a,b) for n,k,a,b in fixes}
     overlays = {(n,k):(before,after) for n,k,before,after in term_fixes}
@@ -125,7 +137,7 @@ def caption_track(cues, draft: dict, source_info: dict, fixes=(), *, term_fixes=
     if overlays:
         raise CaptionError('revision_conflict')
     return {'source':source,'output':output,'duration':clock[-1],'scene_offsets':clock,
-            'enabled':d.subtitles,'width':width,'height':height}
+            'enabled':d.subtitles,'width':width,'height':height,'typography':typography}
 
 
 class CaptionWorkspace:

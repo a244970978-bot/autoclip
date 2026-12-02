@@ -252,7 +252,8 @@ def portrait_subtitle_style(style: str, factor: float = 0.47) -> str:
 
 
 def _build_filter(req: ExportRequest, spec: Dict[str, Any], srt_path: Optional[Path],
-                  title_path: Optional[Path], font: Optional[Path], subtitle_style: str = "clean") -> Optional[str]:
+                  title_path: Optional[Path], font: Optional[Path], subtitle_style: str = "clean",
+                  *, subtitle_style_override: Optional[str] = None) -> Optional[str]:
     layout = req.layout or spec["layout"]
     parts = _layout_filters(layout, spec.get("w"), spec.get("h"))
     last = "base" if parts else "0:v"
@@ -260,6 +261,8 @@ def _build_filter(req: ExportRequest, spec: Dict[str, Any], srt_path: Optional[P
         style = SUBTITLE_STYLES.get(subtitle_style, SUBTITLE_STYLES["clean"])
         if spec.get("w") and spec.get("h") and spec["h"] > spec["w"]:
             style = portrait_subtitle_style(style)
+        if subtitle_style_override is not None:
+            style = subtitle_style_override
         if font:
             style = f"FontName={cjk_font_family(font)}," + style
         from backend.services.studio.packaging_render import FONT_DIR

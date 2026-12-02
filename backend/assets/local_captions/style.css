@@ -123,3 +123,12 @@ h1 { margin:.18em 0 .3em; font-size:clamp(26px,3.2vw,43px); letter-spacing:-.03e
 .winner-link {display:block;margin:1rem 0;padding:1rem 1.25rem;background:var(--soft);border:1px solid var(--accent);border-radius:10px;font-size:1.1rem;font-weight:700;text-decoration:none}
 #moreResults {margin-block:1.2rem}#moreResults>summary{cursor:pointer;font-weight:600}#moreResults .result-head{margin-top:1rem}
 #adjustHelp {margin-top:1rem}#detailAdjust {margin-left:auto}
+/* Local caption canvas: scale with the player, not the browser viewport.
+   The shared track carries exact type/page geometry for later approved burns. */
+.stage {container-type:inline-size}
+.stage .caption {
+  left:12%;right:12%;max-width:76%;margin-inline:auto;
+  font-size:clamp(10px,2.03cqw,30px);line-height:1.4;
+  white-space:pre-line;overflow-wrap:anywhere;word-break:normal;text-wrap:balance;
+  text-shadow:0 1px 2px #000,-.7px -.7px #000,.7px .7px #000;
+}

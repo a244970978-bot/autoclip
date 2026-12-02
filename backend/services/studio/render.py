@@ -494,7 +494,8 @@ def _encode_draft(
                             cmd[cmd.index(f'[{last}]')]='[paced]'
                             last='paced'
                         if local_caption_track is not None and body:
-                            combined = _build_filter(ExportRequest(project_id,draft.id,layout='none'),spec,srt,None,font,draft.subtitle_style)
+                            combined = _build_filter(ExportRequest(project_id,draft.id,layout='none'),spec,srt,None,font,draft.subtitle_style,
+                                subtitle_style_override=local_caption_track.get('typography',{}).get('ass_style'))
                             mapped = cmd.index('-map')+1
                             input_pad = cmd[mapped] if graph else '[0:v]'
                             final = combined[0].replace('[0:v]',input_pad+'setpts=PTS-STARTPTS,',1)
