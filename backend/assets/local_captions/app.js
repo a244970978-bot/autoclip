@@ -844,6 +844,7 @@ async function loadDetail(jobId, chapterId) {
         !timing.every((t, i) => Number.isFinite(t) && (!i || t > timing[i-1])) ||
         !Array.isArray(preview.track.output)) throw new Error('revision_conflict');
     activePreview = {...preview, timing};
+    $('auditionWarning').hidden=preview.preview_status!=='unverified';
     const pick = primaryPick(analysis), choice = choices[rank];
     const primary = !preview.director && !preview.feedback && pick?.chapter_id === chapterId;
     detailChoice = {choice, rank, legacy: analysis.analysis_version === 'editorial_v1', primary, pick,

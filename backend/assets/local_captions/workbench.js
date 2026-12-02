@@ -119,6 +119,7 @@ if(typeof document!=='undefined')(()=>{
       if(Number.isInteger(p.playable_count)&&p.playable_count>=0){
         const counts=n('div',null,'w-result-counts');
         counts.append(n('span',t('playableCount')+' '+p.playable_count));
+        if(p.unverified_count>0)counts.append(n('span',t('draftCount')+' '+p.unverified_count));
         if(p.review&&Number.isInteger(p.review.attempted))counts.append(n('span',t('unverifiedCount')+' '+p.review.attempted));
         block.append(counts);
       }
@@ -202,6 +203,7 @@ if(typeof document!=='undefined')(()=>{
       const play=n('span',null,'w-cover-play');play.setAttribute('aria-hidden','true');
       cover.append(n('span',c.id,'w-number'),n('span',c.primary?t('primary'):String(i+1).padStart(2,'0'),'w-cover-tag'),play,n('span',W.clock(c.duration),'w-cover-duration'));
       const copy=n('div',null,'w-copy'),h=n('h3');h.append(link(c.title||c.id,href));copy.append(h);
+      if(c.preview_status==='unverified')copy.append(n('p',t('draftWarning'),'w-draft-warning'));
       for(const [k,v] of [['summary',c.summary],['highlight',c.highlight],['reason',c.reason]]){
         const p=n('p',null,'w-'+k);p.append(n('b',t(k)),document.createTextNode(v||t('unavailable')));copy.append(p);
       }

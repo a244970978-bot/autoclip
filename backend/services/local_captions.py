@@ -917,7 +917,10 @@ class CaptionWorkspace:
                         if not proof:
                             raise CaptionError('not_found')
                         comparison = {'composition': proof}
-                    return {**comparison, 'draft': draft, 'director':bool(director),'relisten':notes,'camera_review':camera_review,
+                    from backend.services.editorial_preselection import verified as selection_verified
+                    status = ('unverified' if report.get('hearing_policy') and
+                              not selection_verified(chapter,data,report.get('editing_request')) else 'verified')
+                    return {**comparison, 'preview_status':status, 'draft': draft, 'director':bool(director),'relisten':notes,'camera_review':camera_review,
                             'timing_review':aligned['token'] if aligned else None, 'timing_audit':audit,
                             'term_review':terms['token'] if term_fixes else None, 'term_audit':term_audit,
                             'track':caption_track(data['cues'], draft, data['info'], aligned['fixes'] if aligned else [],

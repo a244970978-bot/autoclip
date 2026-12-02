@@ -92,24 +92,28 @@ def _word(v,limit):
 
 def _render(data,report,pick,verified,preview):
     """The editorial rubric describes a source-backed selection, not probability of reach."""
-    if not pick or pick.get('basis')!='whole_transcript_heard_v3' or report.get('reading',{}).get('coverage',{}).get('complete') is not True:return []
+    if report.get('reading',{}).get('coverage',{}).get('complete') is not True:return []
     jid=report['job_id'];pid=data['id'];req=report.get('editing_request');cards=[]
     for c in report.get('chapters',[]):
         cid=c.get('id')
-        if not isinstance(cid,str) or not CLIP.fullmatch(cid) or not verified(c,data,req):continue
+        if not isinstance(cid,str) or not CLIP.fullmatch(cid):continue
+        checked=verified(c,data,req)
+        if not checked and c.get('preselection_review',{}).get('status') not in ('speech_unconfirmed','keywords_unconfirmed'):
+            continue
         draft=preview(data,report,c)
         if not draft:continue
         sc=c['selection'];links=sc['evidence']
         if any(not isinstance(links.get(k),dict) or not links[k].get('quote') for k in ('claim','support','closing')):continue
-        stars,keys=rubric(sc.get('criteria'))
+        stars,keys=rubric(sc.get('criteria')) if checked else (None,[])
         from backend.services.final_caption_alignment import cut_spec,offsets
         duration=offsets(cut_spec(draft['scenes']))[-1]
-        primary=cid==pick['chapter_id'];review=c['preselection_review']
+        primary=checked and bool(pick) and pick.get('basis')=='whole_transcript_heard_v3' and cid==pick['chapter_id'];review=c['preselection_review']
         # These are different labels: topic/benefit, source claim, and editorial rationale.
         # Never imply a generated interpretation is a verbatim sentence.
         cards.append(dict(id=cid,title=_word(c.get('title'),110),summary=_word(sc.get('payoff'),160),
             highlight=_word(links['claim']['quote'],440),reason=_word(sc.get('reason') or review.get('reason'),240),
             stars=stars,criteria=keys,scores=sc['criteria'] if stars is not None else {},primary=primary,
+            preview_status='verified' if checked else 'unverified',
             start=c['start'],end=c['end'],duration=duration,
             evidence=[dict(role=k,quote=_word(links[k]['quote'],440),start=links[k]['start'],end=links[k]['end'])
                       for k in ('claim','support','closing')],
@@ -229,6 +233,7 @@ class Board:
             outcome=self.cards(pid)
             state=outcome['state'];review=outcome.get('review')
             playable=sum(not c['hidden'] for c in outcome['cards'])
+            unverified=sum(not c['hidden'] and c.get('preview_status')=='unverified' for c in outcome['cards'])
         else:
             playable=None
         if j and state in ('transcribing','analyzing','working') and ID.fullmatch(j['id']):
@@ -243,6 +248,7 @@ class Board:
         return dict(id=pid,name=d['name'],state=state,duration=d['info']['duration'],job_id=j['id'] if j else None,
                     **({'review':review} if review else {}),
                     **({'playable_count':playable} if playable is not None else {}),
+                    **({'unverified_count':unverified} if playable is not None else {}),
                     phase=phase if isinstance(phase,str) and re.fullmatch('[a-z_]{1,48}',phase) else '',
                     done=done,total=total,error=(j or {}).get('one_click_error') or (j or {}).get('error') or (d.get('board') or {}).get('error'))
 

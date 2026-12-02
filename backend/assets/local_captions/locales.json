@@ -254,7 +254,8 @@
     "fb_slower": "略微放慢",
     "fb_wide": "保留同框",
     "fb_speaker": "稳住说话人",
-    "fb_processing": "正在本机调整这条片段…"
+    "fb_processing": "正在本机调整这条片段…",
+    "audition_unverified": "待人工确认的剪辑预览：关键词复核未通过不再阻止播放。字幕和语义请看片确认；尚非已验证成片。"
   },
   "tr": {
     "播放成片": "Dışa aktarılan videoyu oynat",
@@ -511,7 +512,8 @@
     "fb_slower": "Biraz yavaşlat",
     "fb_wide": "Geniş plan",
     "fb_speaker": "Konuşana sabitle",
-    "fb_processing": "Klip cihazda düzenleniyor…"
+    "fb_processing": "Klip cihazda düzenleniyor…",
+    "audition_unverified": "İnceleme taslağı: anahtar kelime kontrolü oynatmayı engellemez. Altyazı ve anlamı izleyerek doğrulayın; doğrulanmış son klip değildir."
   },
   "ja": {
     "播放成片": "完成動画を再生",
@@ -768,7 +770,8 @@
     "fb_slower": "少し遅く",
     "fb_wide": "全景",
     "fb_speaker": "話者を固定",
-    "fb_processing": "端末内で編集しています…"
+    "fb_processing": "端末内で編集しています…",
+    "audition_unverified": "要確認の編集プレビューです。キーワード照合が不合格でも再生できます。字幕と意味を視聴して確認してください。検証済みの完成版ではありません。"
   },
   "de": {
     "播放成片": "Exportiertes Video abspielen",
@@ -1025,7 +1028,8 @@
     "fb_slower": "Etwas langsamer",
     "fb_wide": "Totale",
     "fb_speaker": "Sprecher im Bild halten",
-    "fb_processing": "Clip wird lokal bearbeitet…"
+    "fb_processing": "Clip wird lokal bearbeitet…",
+    "audition_unverified": "Entwurf zur Prüfung: Stichwortprüfungen blockieren die Wiedergabe nicht mehr. Untertitel und Sinn beim Ansehen prüfen; kein bestätigter fertiger Clip."
   },
   "ru": {
     "播放成片": "Воспроизвести готовое видео",
@@ -1282,7 +1286,8 @@
     "fb_slower": "Немного медленнее",
     "fb_wide": "Общий план",
     "fb_speaker": "Удержать говорящего",
-    "fb_processing": "Фрагмент обрабатывается локально…"
+    "fb_processing": "Фрагмент обрабатывается локально…",
+    "audition_unverified": "Черновик для проверки: проверка ключевых слов больше не блокирует просмотр. Проверьте субтитры и смысл; это не проверенный готовый клип."
   },
   "pt": {
     "播放成片": "Reproduzir vídeo exportado",
@@ -1539,7 +1544,8 @@
     "fb_slower": "Um pouco mais lento",
     "fb_wide": "Plano aberto",
     "fb_speaker": "Fixar no falante",
-    "fb_processing": "Editando o clipe localmente…"
+    "fb_processing": "Editando o clipe localmente…",
+    "audition_unverified": "Rascunho para revisão: as palavras-chave não bloqueiam mais a reprodução. Confira legendas e sentido; não é um clipe final validado."
   },
   "en": {
     "播放成片": "Play exported video",
@@ -1796,7 +1802,8 @@
     "fb_slower": "Slightly slower",
     "fb_wide": "Keep wide shot",
     "fb_speaker": "Hold verified speaker",
-    "fb_processing": "Editing this clip locally…"
+    "fb_processing": "Editing this clip locally…",
+    "audition_unverified": "Review draft: keyword checks no longer block playback. Check captions and meaning while watching; this is not a verified final clip."
   },
   "fr": {
     "播放成片": "Lire la vidéo exportée",
@@ -2053,7 +2060,8 @@
     "fb_slower": "Un peu plus lentement",
     "fb_wide": "Plan large",
     "fb_speaker": "Cadrer la personne qui parle",
-    "fb_processing": "Modification locale en cours…"
+    "fb_processing": "Modification locale en cours…",
+    "audition_unverified": "Brouillon à vérifier : les mots-clés ne bloquent plus la lecture. Vérifiez les sous-titres et le sens ; ce n’est pas un montage final validé."
   },
   "ko": {
     "播放成片": "완성 영상 재생",
@@ -2310,7 +2318,8 @@
     "fb_slower": "조금 느리게",
     "fb_wide": "전체 화면",
     "fb_speaker": "화자 화면 고정",
-    "fb_processing": "기기에서 클립 수정 중…"
+    "fb_processing": "기기에서 클립 수정 중…",
+    "audition_unverified": "검토용 편집본: 키워드 확인 실패가 재생을 막지 않습니다. 자막과 의미를 직접 확인하세요. 검증된 완성본은 아닙니다."
   },
   "zh-TW": {
     "播放成片": "播放匯出影片",
@@ -2567,7 +2576,8 @@
     "fb_slower": "略微放慢",
     "fb_wide": "保留同框",
     "fb_speaker": "穩定說話者鏡頭",
-    "fb_processing": "正在本機調整此片段…"
+    "fb_processing": "正在本機調整此片段…",
+    "audition_unverified": "待人工確認的剪輯預覽：關鍵詞複核未通過不再阻止播放。字幕和語義請看片確認；並非已驗證成片。"
   },
   "vi": {
     "播放成片": "Phát video thành phẩm",
@@ -2824,7 +2834,8 @@
     "fb_slower": "Chậm hơn một chút",
     "fb_wide": "Giữ toàn cảnh",
     "fb_speaker": "Giữ khung người nói",
-    "fb_processing": "Đang sửa đoạn trên máy…"
+    "fb_processing": "Đang sửa đoạn trên máy…",
+    "audition_unverified": "Bản dựng cần kiểm tra: từ khóa không còn chặn phát. Hãy xem để kiểm tra phụ đề và ý nghĩa; đây chưa phải bản hoàn chỉnh đã xác minh."
   },
   "id": {
     "播放成片": "Putar video hasil ekspor",
@@ -3081,7 +3092,8 @@
     "fb_slower": "Sedikit lebih lambat",
     "fb_wide": "Pertahankan sudut lebar",
     "fb_speaker": "Fokus pada pembicara",
-    "fb_processing": "Mengedit klip secara lokal…"
+    "fb_processing": "Mengedit klip secara lokal…",
+    "audition_unverified": "Draf untuk ditinjau: pemeriksaan kata kunci tidak lagi menghalangi pemutaran. Periksa takarir dan maknanya; bukan klip akhir terverifikasi."
   },
   "es": {
     "播放成片": "Reproducir vídeo exportado",
@@ -3338,6 +3350,7 @@
     "fb_slower": "Un poco más lento",
     "fb_wide": "Plano general",
     "fb_speaker": "Mantener al hablante",
-    "fb_processing": "Editando el clip localmente…"
+    "fb_processing": "Editando el clip localmente…",
+    "audition_unverified": "Borrador para revisar: la comprobación de palabras ya no bloquea la reproducción. Revisa subtítulos y sentido; no es un clip final validado."
   }
 }

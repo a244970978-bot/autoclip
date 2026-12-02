@@ -85,7 +85,9 @@ globalThis.BoardText = {
     "unverifiedCount": "未通过复核",
     "openResults": "查看片段",
     "emptyLibrary": "还没有已结束的处理结果；请到我的项目查看进度。",
-    "chooseFirst": "先在片段结果里选择一条，再进入预览。"
+    "chooseFirst": "先在片段结果里选择一条，再进入预览。",
+    "draftWarning": "待人工确认的剪辑预览：关键词复核未通过不再阻止播放。字幕和语义请看片确认；尚非已验证成片。",
+    "draftCount": "待人工确认"
   },
   "en": {
     "studio": "Local editing studio",
@@ -171,7 +173,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Not verified",
     "openResults": "View clips",
     "emptyLibrary": "No finished results yet. Check progress in My projects.",
-    "chooseFirst": "Choose a clip from results before previewing."
+    "chooseFirst": "Choose a clip from results before previewing.",
+    "draftWarning": "Review draft: keyword checks no longer block playback. Check captions and meaning while watching; this is not a verified final clip.",
+    "draftCount": "Review drafts"
   },
   "zh-TW": {
     "studio": "本機剪輯工作室",
@@ -257,7 +261,9 @@ globalThis.BoardText = {
     "unverifiedCount": "未通過複核",
     "openResults": "查看片段",
     "emptyLibrary": "還沒有已結束的結果，請到我的專案查看進度。",
-    "chooseFirst": "先選擇一個片段，再進入預覽。"
+    "chooseFirst": "先選擇一個片段，再進入預覽。",
+    "draftWarning": "待人工確認的剪輯預覽：關鍵詞複核未通過不再阻止播放。字幕和語義請看片確認；並非已驗證成片。",
+    "draftCount": "待人工確認"
   },
   "ja": {
     "studio": "ローカル編集室",
@@ -343,7 +349,9 @@ globalThis.BoardText = {
     "unverifiedCount": "未検証",
     "openResults": "クリップを見る",
     "emptyLibrary": "完了した結果はありません。マイプロジェクトで進捗を確認してください。",
-    "chooseFirst": "先に結果からクリップを選択してください。"
+    "chooseFirst": "先に結果からクリップを選択してください。",
+    "draftWarning": "要確認の編集プレビューです。キーワード照合が不合格でも再生できます。字幕と意味を視聴して確認してください。検証済みの完成版ではありません。",
+    "draftCount": "確認待ち"
   },
   "de": {
     "studio": "Lokales Schnittstudio",
@@ -429,7 +437,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Nicht bestätigt",
     "openResults": "Clips ansehen",
     "emptyLibrary": "Noch keine fertigen Ergebnisse. Fortschritt unter Meine Projekte prüfen.",
-    "chooseFirst": "Vor der Vorschau einen Clip auswählen."
+    "chooseFirst": "Vor der Vorschau einen Clip auswählen.",
+    "draftWarning": "Entwurf zur Prüfung: Stichwortprüfungen blockieren die Wiedergabe nicht mehr. Untertitel und Sinn beim Ansehen prüfen; kein bestätigter fertiger Clip.",
+    "draftCount": "Prüfentwürfe"
   },
   "fr": {
     "studio": "Studio de montage local",
@@ -515,7 +525,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Non validés",
     "openResults": "Voir les clips",
     "emptyLibrary": "Aucun résultat terminé. Consultez Mes projets.",
-    "chooseFirst": "Choisissez un clip avant de lancer l’aperçu."
+    "chooseFirst": "Choisissez un clip avant de lancer l’aperçu.",
+    "draftWarning": "Brouillon à vérifier : les mots-clés ne bloquent plus la lecture. Vérifiez les sous-titres et le sens ; ce n’est pas un montage final validé.",
+    "draftCount": "Brouillons"
   },
   "es": {
     "studio": "Estudio local",
@@ -601,7 +613,9 @@ globalThis.BoardText = {
     "unverifiedCount": "No verificados",
     "openResults": "Ver clips",
     "emptyLibrary": "Aún no hay resultados terminados. Consulta Mis proyectos.",
-    "chooseFirst": "Selecciona un clip antes de abrir la vista previa."
+    "chooseFirst": "Selecciona un clip antes de abrir la vista previa.",
+    "draftWarning": "Borrador para revisar: la comprobación de palabras ya no bloquea la reproducción. Revisa subtítulos y sentido; no es un clip final validado.",
+    "draftCount": "Borradores"
   },
   "pt": {
     "studio": "Estúdio local",
@@ -687,7 +701,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Não validados",
     "openResults": "Ver clipes",
     "emptyLibrary": "Ainda não há resultados concluídos. Consulte Meus projetos.",
-    "chooseFirst": "Selecione um clipe antes da prévia."
+    "chooseFirst": "Selecione um clipe antes da prévia.",
+    "draftWarning": "Rascunho para revisão: as palavras-chave não bloqueiam mais a reprodução. Confira legendas e sentido; não é um clipe final validado.",
+    "draftCount": "Rascunhos"
   },
   "ru": {
     "studio": "Локальная студия",
@@ -773,7 +789,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Не прошли проверку",
     "openResults": "Открыть клипы",
     "emptyLibrary": "Готовых результатов пока нет. Проверьте Мои проекты.",
-    "chooseFirst": "Сначала выберите клип в результатах."
+    "chooseFirst": "Сначала выберите клип в результатах.",
+    "draftWarning": "Черновик для проверки: проверка ключевых слов больше не блокирует просмотр. Проверьте субтитры и смысл; это не проверенный готовый клип.",
+    "draftCount": "Черновики"
   },
   "ko": {
     "studio": "로컬 편집실",
@@ -859,7 +877,9 @@ globalThis.BoardText = {
     "unverifiedCount": "검증 미통과",
     "openResults": "클립 보기",
     "emptyLibrary": "완료된 결과가 없습니다. 내 프로젝트에서 진행 상황을 확인하세요.",
-    "chooseFirst": "먼저 결과에서 클립을 선택하세요."
+    "chooseFirst": "먼저 결과에서 클립을 선택하세요.",
+    "draftWarning": "검토용 편집본: 키워드 확인 실패가 재생을 막지 않습니다. 자막과 의미를 직접 확인하세요. 검증된 완성본은 아닙니다.",
+    "draftCount": "검토 대기"
   },
   "id": {
     "studio": "Studio lokal",
@@ -945,7 +965,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Belum terverifikasi",
     "openResults": "Lihat klip",
     "emptyLibrary": "Belum ada hasil selesai. Periksa Proyek saya.",
-    "chooseFirst": "Pilih klip sebelum membuka pratinjau."
+    "chooseFirst": "Pilih klip sebelum membuka pratinjau.",
+    "draftWarning": "Draf untuk ditinjau: pemeriksaan kata kunci tidak lagi menghalangi pemutaran. Periksa takarir dan maknanya; bukan klip akhir terverifikasi.",
+    "draftCount": "Draf ulasan"
   },
   "vi": {
     "studio": "Phòng dựng cục bộ",
@@ -1031,7 +1053,9 @@ globalThis.BoardText = {
     "unverifiedCount": "Chưa qua xác minh",
     "openResults": "Xem đoạn",
     "emptyLibrary": "Chưa có kết quả hoàn tất. Kiểm tra Dự án của tôi.",
-    "chooseFirst": "Chọn một đoạn trong kết quả trước khi xem."
+    "chooseFirst": "Chọn một đoạn trong kết quả trước khi xem.",
+    "draftWarning": "Bản dựng cần kiểm tra: từ khóa không còn chặn phát. Hãy xem để kiểm tra phụ đề và ý nghĩa; đây chưa phải bản hoàn chỉnh đã xác minh.",
+    "draftCount": "Chờ kiểm tra"
   },
   "tr": {
     "studio": "Yerel kurgu stüdyosu",
@@ -1117,6 +1141,8 @@ globalThis.BoardText = {
     "unverifiedCount": "Doğrulanmadı",
     "openResults": "Klipleri gör",
     "emptyLibrary": "Henüz bitmiş sonuç yok. Projelerim bölümünde ilerlemeye bakın.",
-    "chooseFirst": "Önizlemeden önce bir klip seçin."
+    "chooseFirst": "Önizlemeden önce bir klip seçin.",
+    "draftWarning": "İnceleme taslağı: anahtar kelime kontrolü oynatmayı engellemez. Altyazı ve anlamı izleyerek doğrulayın; doğrulanmış son klip değildir.",
+    "draftCount": "Taslaklar"
   }
 };

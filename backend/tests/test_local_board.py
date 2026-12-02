@@ -205,3 +205,25 @@ def test_genuine_completed_candidate_is_still_ready(workspace,monkeypatch):
     row=board.projects()['projects'][0]
     assert row['state']=='ready' and row['playable_count']==1
     assert board.cards(pid)['cards']
+
+def test_keyword_failure_is_viewable_but_never_a_verified_recommendation(workspace,monkeypatch):
+    from backend.services.local_board import Board
+    pid,jid,d,r=install_field(workspace,monkeypatch,good=False)
+    d['info'].update(width=768,height=432)
+    workspace.put(d)
+    # The cleaned body's own source, time and meaning checks are intact.
+    # Only the sound-keyword review is unconfirmed; do not forge a passing seal.
+    r['chapters'][0]['preselection_review']['status']='speech_unconfirmed'
+    atomic(workspace.path(pid)/'metadata'/('job-'+jid)/'chapters.json',r)
+    board=Board(workspace);result=board.cards(pid)
+    assert len(result['cards'])==1
+    card=result['cards'][0]
+    assert card['preview_status']=='unverified' and card['primary'] is False
+    assert card['stars'] is None and card['scores']=={}
+    assert workspace.candidate_preview(pid,jid,'T01')['preview_status']=='unverified'
+    assert workspace.load(pid)==d
+    assert board.projects()['projects'][0]['unverified_count']==1
+    # Missing coverage or invalid scene times still cannot become playable.
+    r['reading']['coverage']['complete']=False
+    atomic(workspace.path(pid)/'metadata'/('job-'+jid)/'chapters.json',r)
+    assert board.cards(pid)['cards']==[]
